@@ -69,7 +69,7 @@ The `a2a agent` prompt enforces least-privilege execution:
 - The Agent never touches `DENY` or files outside `ALLOW`.
 - The Agent never runs `git commit`, `git tag`, or `git push` unless explicitly ordered in `PRE_COMMIT` or `GIT`.
 - The Agent never bypasses commit/tag signing or alters host `git`/`gh` configuration; explicit `gh` repository operations are executed only when ordered in `GIT` after `VERIFY` passes.
-- Commits require both Leader audit and explicit human Product Owner approval.
+- Commits are ordered autonomously by the Leader after auditing diffs against `@A2A` and `.a2a/RULES.md`; explicit Product Owner approval gates apply only to high-impact actions (remote push, tags, GitHub releases, promoting to `1.0`, architectural/breaking/destructive/security/license changes, or ambiguous product trade-offs).
 - `STOP_IF` conditions (`missing_dep`, `scope_conflict`, `verify_fail_3x`) stop execution and report `BLOCKED`.
 
 When configuring a local executor (for example OpenChamber), deny all tools by default and allow only the minimal set required to read, edit, and verify files.

@@ -5,7 +5,7 @@
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE)
 
 > [!WARNING]
-> `a2a` is in **early `0.x` development** (current release **`v0.1.0`**) and is **not yet production-ready**.
+> `a2a` is in **early `0.x` development** (current release **`v0.1.2`**) and is **not yet production-ready**.
 > Interfaces may change without notice until a stable `1.0` release is explicitly approved by the Product Owner.
 
 A vendor-neutral, single-binary Bash CLI that connects a human **Product Owner**, an AI **Leader** (architect/planner/auditor), and a strict local **Agent** executor through atomic `@A2A` packets — with zero manual git or file edits by the human.
@@ -30,13 +30,14 @@ a2a cp      # checkpoint prompt to refresh .a2a/STATE.md
 
 ```mermaid
 flowchart TD
-    H["Human — Product Owner<br/>zero manual git / gh / file edits"] -->|goals + explicit approval| L["Leader — architect / planner / auditor"]
+    H["Human — Product Owner<br/>zero manual git / gh / file edits"] -->|goals + high-impact approval gates| L["Leader — architect / planner / auditor<br/>autonomous routine local commits after audit"]
     L -->|one atomic @A2A packet| A["Agent — strict local executor"]
     A -->|edits ALLOW, runs VERIFY, @REPORT| W["Workspace<br/>git repo + .a2a/"]
-    W -->|bundle / review| L
+    W -->|bundle / review data in .a2a/out/| L
+    L -->|Leader prompt only via clipboard| H
 ```
 
-**Golden rule:** the Agent never commits, tags, pushes, or changes GitHub unless the packet explicitly orders it in `PRE_COMMIT` or `GIT` (after `VERIFY` passes), and the Leader never orders it before both its own audit and explicit human approval.
+**Golden rule:** the Agent never commits, tags, pushes, or changes GitHub unless the packet explicitly orders it in `PRE_COMMIT` or `GIT` (after `VERIFY` passes). After auditing diffs against `@A2A` and `.a2a/RULES.md`, the Leader autonomously orders routine local commits and chains the next packet without asking for routine permission; explicit Product Owner approval is reserved for high-impact actions (remote push, tags, GitHub releases, promoting to `1.0`, architectural/breaking/destructive/security/license changes, or ambiguous product trade-offs).
 
 ## `init` vs `start`
 
@@ -54,7 +55,7 @@ flowchart TD
 | Command | Alias | Description |
 | --- | --- | --- |
 | `a2a start [flags] [--] [paths...]` | `s` | Bundle repo context and copy the Leader bootstrap prompt. Auto-inits git and `.a2a/` if needed. |
-| `a2a review` | `r` | Package uncommitted changes into `.a2a/out/review.txt` (+ `review_stat.txt`), or on a clean tree write the last commit and tags. |
+| `a2a review` | `r` | Package uncommitted changes into `.a2a/out/review.txt` (+ `review_stat.txt`), or on a clean tree write the last commit and tags to `.a2a/out/review.txt`. Review data always stays in `.a2a/out/`; the clipboard carries only the Leader prompt. |
 | `a2a checkpoint` | `cp` | Copy the checkpoint prompt so the Agent refreshes `.a2a/STATE.md` (<150 lines) before a fresh Leader chat. |
 | `a2a leader` | — | Print and copy the standalone Leader system prompt. |
 
@@ -176,12 +177,12 @@ If `STOP_IF` triggers (`missing_dep`, `scope_conflict`, `verify_fail_3x`), the A
 curl -fsSL https://raw.githubusercontent.com/MahdiAkrami01/a2a/main/install.sh | bash
 
 # Install a specific release tag
-curl -fsSL https://raw.githubusercontent.com/MahdiAkrami01/a2a/main/install.sh | bash -s -- --ref v0.1.0
+curl -fsSL https://raw.githubusercontent.com/MahdiAkrami01/a2a/main/install.sh | bash -s -- --ref v0.1.2
 
 # Self-update
 a2a update
 a2a update --check    # 0 = up to date, 10 = update available
-a2a update --ref v0.1.0
+a2a update --ref v0.1.2
 ```
 
 `install.sh` supports `--dir <path>`, `--ref <tag|branch>`, `--uninstall`, and `--plain`. Installs go to `${A2A_INSTALL_DIR:-$HOME/.local/bin}`.
