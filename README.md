@@ -5,7 +5,7 @@
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE)
 
 > [!WARNING]
-> `a2a` is in **early `0.x` development** (current release **`v0.1.2`**) and is **not yet production-ready**.
+> `a2a` is in **early `0.x` development** (current release **`v0.1.3`**) and is **not yet production-ready**.
 > Interfaces may change without notice until a stable `1.0` release is explicitly approved by the Product Owner.
 
 A vendor-neutral, single-binary Bash CLI that connects a human **Product Owner**, an AI **Leader** (architect/planner/auditor), and a strict local **Agent** executor through atomic `@A2A` packets — with zero manual git or file edits by the human.
@@ -177,12 +177,12 @@ If `STOP_IF` triggers (`missing_dep`, `scope_conflict`, `verify_fail_3x`), the A
 curl -fsSL https://raw.githubusercontent.com/MahdiAkrami01/a2a/main/install.sh | bash
 
 # Install a specific release tag
-curl -fsSL https://raw.githubusercontent.com/MahdiAkrami01/a2a/main/install.sh | bash -s -- --ref v0.1.2
+curl -fsSL https://raw.githubusercontent.com/MahdiAkrami01/a2a/main/install.sh | bash -s -- --ref v0.1.3
 
 # Self-update
 a2a update
 a2a update --check    # 0 = up to date, 10 = update available
-a2a update --ref v0.1.2
+a2a update --ref v0.1.3
 ```
 
 `install.sh` supports `--dir <path>`, `--ref <tag|branch>`, `--uninstall`, and `--plain`. Installs go to `${A2A_INSTALL_DIR:-$HOME/.local/bin}`.

@@ -7,11 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-12-23
+
+> **Early pre-1.0 preview:** `0.1.3` (`v0.1.3`) is an early development release and is **not production-ready**.
+
 ### Added
 
 - Non-blocking background update check after normal commands (`init`, `start`, `review`, `checkpoint`, `leader`, `agent`, `check`): latest release fetched with `curl --max-time 30` in a detached subshell and cached in `${XDG_CACHE_HOME:-$HOME/.cache}/a2a/update_check` (`CHECKED_AT`, `LATEST`) with a default 24-hour TTL, opt-out via `A2A_NO_UPDATE_CHECK=1`, and a TTY-only stderr notice (`a2a: update available: <current> -> <latest> (run 'a2a update')`).
 - Post-update system prompt change detection: Executor Agent and Leader prompt SHA-256 fingerprints stored in `${XDG_CACHE_HOME:-$HOME/.cache}/a2a/prompt_state` (`AGENT_SHA`, `LEADER_SHA`); `a2a update` reports changed prompts, and later commands warn on stderr to run `a2a agent` / `a2a leader` to refresh.
 - Tests `test_17_async_update_check` and `test_18_prompt_change_notice`.
+
+### Changed
+
+- File-first `a2a review`: review packaging writes `.a2a/out/review.txt` and `.a2a/out/review_stat.txt` and copies only the Leader prompt to the clipboard.
+- Autonomous Leader flow and concise-output rules in the Leader and Executor Agent system prompts, reducing round-trips and prompt noise.
 
 ## [0.1.2] - 2026-12-23
 
@@ -81,7 +90,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `.a2a/config` is parsed as plain `KEY=VALUE` data without `eval` or `source`.
 - Bundle and review generation exclude secrets (`.env` and variants, except example templates), lockfiles, `.a2a/out/`, `vendor/`, `node_modules/`, build output, and binary assets.
 
-[Unreleased]: https://github.com/MahdiAkrami01/a2a/compare/v0.1.2...HEAD
+[Unreleased]: https://github.com/MahdiAkrami01/a2a/compare/v0.1.3...HEAD
+[0.1.3]: https://github.com/MahdiAkrami01/a2a/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/MahdiAkrami01/a2a/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/MahdiAkrami01/a2a/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/MahdiAkrami01/a2a/releases/tag/v0.1.0

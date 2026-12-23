@@ -3,10 +3,10 @@
 - Repo kind: legacy
 - Stack: generic
 - VERIFY: shellcheck bin/a2a install.sh tests/run_tests.sh && ./tests/run_tests.sh
-- Version: 0.1.2
+- Version: 0.1.3
 - License: AGPL-3.0-or-later
-- Updated: 2026-12-23 (v0.1.2 early-preview release with update progress UX)
-- Release: v0.1.2
+- Updated: 2026-12-23 (v0.1.3 release prep: async update check, prompt-change alerts, file-first review, autonomous Leader)
+- Release: v0.1.3
 
 ## Project Goal
 
@@ -14,9 +14,9 @@
 human Product Owner coordinate an AI Leader (architect/planner/auditor) and a
 strict local Executor Agent without manual file edits or git/gh operations.
 
-## Current Baseline — v0.1.2 (early preview)
+## Current Baseline — v0.1.3 (early preview)
 
-- `VERSION` is `0.1.2`; `bin/a2a` `A2A_VERSION="0.1.2"`.
+- `VERSION` is `0.1.3`; `bin/a2a` `A2A_VERSION="0.1.3"`.
 - Pre-1.0 policy: early development preview, not production-ready; do not
   promote to `1.0` until the Product Owner explicitly approves.
 - Permanent standards in `bin/a2a` prompts and `.a2a/RULES.md`:
@@ -26,10 +26,12 @@ strict local Executor Agent without manual file edits or git/gh operations.
   - SemVer `0.x` from `0.1.0` with pre-1.0 production warning.
   - Clean product-focused GitHub metadata + world-class UX.
   - Fluent idiomatic Persian docs.
-- `write_bundle()` uses `split -C` when supported, with a portable line-preserving
-  fallback on macOS/BSD.
-- `a2a agent` forbids signing bypass and host `git`/`gh` config changes; explicit
-  `gh` operations run only in `GIT` after `VERIFY`.
+- `a2a review` is file-first: writes `review.txt`/`review_stat.txt` and copies
+  only the Leader prompt to the clipboard.
+- Leader prompt enables autonomous flow; Agent/Leader prompts favor concise output.
+- Background update check runs after normal commands (cached, 24h TTL,
+  `A2A_NO_UPDATE_CHECK=1` opt-out) and warns on stderr; prompt SHA-256
+  fingerprints in cache detect system-prompt changes after updates.
 - `a2a update`: step progress UX, TTY spinner with elapsed timer, plain/non-TTY
   output, release notes URL, `EXIT`/`INT`/`TERM` cleanup, and no-alarm fallback.
 - `a2a start`: top-5 largest files and scope/chunk-size hints when `> 10` parts.
@@ -37,64 +39,49 @@ strict local Executor Agent without manual file edits or git/gh operations.
 
 ## Completed Work
 
-### T01 — Core Zero-Ops CLI
-- Single-file Bash CLI (`bin/a2a`, `set -euo pipefail`), bundle splitting,
-  stack detection (rust, wordpress, php, node, python, generic), exclusions,
+### T01–T04 — Core CLI, Release Pipeline, Tests, Docs
+- Single-file Bash CLI (`bin/a2a`), bundle splitting, stack detection, exclusions,
   `.a2a/config` (`MAX_SIZE`), RULES/STATE templates, `.git/a2a.last`.
-
-### T02 — Release & Install Pipeline
 - `install.sh` (`--dir`, `--ref`, `--uninstall`, `--plain`), verified `a2a update`
-  (`--check` exit 10), atomic replacement, and tag-triggered signed release
-  workflow publishing `a2a`, `install.sh`, and `SHA256SUMS`.
-
-### T03 — Standardized Leader/Agent CLI & Tests
-- Commands `start`/`s`, `review`/`r`, `checkpoint`/`cp`, `leader`, `agent`,
-  `init`, `check`/`c`, `update`/`u`, `version`/`-v`, plus global UI flags.
-- `tests/run_tests.sh` end-to-end suite with mock HTTP server.
-
-### T04 — Repository Documentation
+  (`--check` exit 10), atomic replacement, signed release workflow publishing
+  `a2a`, `install.sh`, and `SHA256SUMS`.
+- End-to-end `tests/run_tests.sh` with mock HTTP server.
 - `README.md`, `docs/ONBOARDING_FA.md`, `CHANGELOG.md`, `CONTRIBUTING.md`,
   `SECURITY.md`.
 
-### T09 — Clean v0.1.0 Rebuild & Permanent Standards
-- Baked permanent standards into `cmd_leader`, `cmd_start`, `cmd_agent`, and
-  `cmd_init` RULES; added coverage for signing, Gitmoji, `0.x`, GitHub metadata,
-  and Zero-Ops. Signed `v0.1.0` release.
+### T09–T14 — Standards, Clipboard, Cleanup, UX, Releases
+- Baked permanent standards (signing, Gitmoji, `0.x`, GitHub metadata, Zero-Ops).
+- Clipboard confirmations and next-step tips (`test_14`).
+- Releases `v0.1.1` and `v0.1.2`, stale cleanup, padded bundles, expanded skips,
+  update progress UX (`test_15`, `test_16`).
 
-### T10 — Clipboard Feedback
-- Explicit clipboard confirmations in `start`, `review`, `checkpoint`;
-  `--no-clip`/unavailable notices on stderr; next-step Leader tips.
-- Added `test_14_clipboard_feedback`.
+### T15 — File-first `a2a review`
+- `review` writes review files and copies only the Leader prompt to the clipboard.
 
-### T11 — Release v0.1.1
-- Bumped `VERSION`/`A2A_VERSION` to `0.1.1`, refreshed changelog and STATE, and
-  cut signed `v0.1.1`.
+### T16 — Autonomous Leader & Concise Output
+- Leader system prompt supports autonomous flow; concise-output rules added to
+  Leader and Executor Agent prompts.
 
-### T12 — Stale Cleanup, Padded Bundles & Expanded Skips
-- `review` removes stale `bundle_*.txt` on dirty and clean trees; `start` removes
-  stale `review.txt` and `review_stat.txt` alongside bundles after validation.
-- Zero-padded numbering matching prompt paths: `bundle_1.txt` (`<10`),
-  `bundle_01.txt` (`10..99`), `bundle_001.txt` (`>=100`).
-- Expanded `should_skip_path()` exclusions while keeping `A2A_EXCLUDE_PATHS`
-  unchanged so tracked diffs remain visible in `a2a review`.
-- Added `test_15_clean_out_padding_and_skips`.
+### T17 — Docs Sync (File-first Review & Autonomous Leader)
+- README, SECURITY, and Persian onboarding updated for the new review/prompt UX.
 
-### T13 — Update Progress UX
-- Step progress: `Checking`, `Downloading SHA256SUMS`, `Downloading a2a` (KB),
-  `Verifying SHA-256 checksum` (12-char prefix), `Validating script integrity`,
-  `Installing`.
-- TTY spinner (Braille UTF-8 / ASCII fallback), cached elapsed timer, plain
-  output without `\r`/cursor-hide escapes, release notes URL, unified cleanup.
-- Yellow fallback when `SHA256SUMS` is absent on `--ref <branch>` (`mode="auto"`);
-  top-5 largest files and hints for `> 10` bundle parts.
-- Added `test_16_update_progress_ux`.
+### T18 — Async Update Check
+- Non-blocking background update check with cached state, TTL, opt-out, and
+  TTY-only stderr notice.
 
-### T14 — Release v0.1.2
-- Bumped `VERSION`/`A2A_VERSION` to `0.1.2`; updated `CHANGELOG.md`,
-  `SECURITY.md`, and `.a2a/STATE.md`; cut signed `v0.1.2` from verified baseline.
-- `tests/run_tests.sh` covers 16 test groups.
+### T19 — Post-update Prompt Change Detection
+- Prompt SHA-256 fingerprints cached; `a2a update` reports changed prompts and
+  later commands warn to refresh prompts.
 
-## Finalized CLI Surface (v0.1.2)
+### T20 — Docs for Update Check & Prompt Change Alerts
+- Documented the background update check and prompt-change notices.
+
+### T21 — Release Prep v0.1.3
+- Bumped `VERSION`/`A2A_VERSION` to `0.1.3`; updated `CHANGELOG.md`, `README.md`,
+  `docs/ONBOARDING_FA.md`, and `.a2a/STATE.md`.
+- `tests/run_tests.sh` covers 18 test groups.
+
+## Finalized CLI Surface (v0.1.3)
 
 - LEADER: `start`/`s`, `review`/`r`, `checkpoint`/`cp`, `leader`
 - AGENT: `agent`
@@ -108,13 +95,14 @@ strict local Executor Agent without manual file edits or git/gh operations.
 - Single-file Bash binary; no runtime deps beyond git, curl, coreutils.
 - Strict `@A2A` protocol; commits only after audit and Product Owner approval.
 - `.a2a/out/` always ignored and never committed.
-- Prompts copied to clipboard with stdout fallback.
+- Prompts copied to clipboard; review/work outputs are file-first.
 - Release assets verified by SHA256SUMS and `bash -n` before replacement.
 - Host git/gh config and signing are never modified or bypassed.
+- Background update check never blocks or fails a command.
 
 ## Files in Play
 
-- `bin/a2a`, `install.sh`, `tests/run_tests.sh`, `VERSION` (`0.1.2`)
+- `bin/a2a`, `install.sh`, `tests/run_tests.sh`, `VERSION` (`0.1.3`)
 - `.a2a/RULES.md`, `.a2a/STATE.md`
 - `README.md`, `docs/ONBOARDING_FA.md`, `CHANGELOG.md`, `CONTRIBUTING.md`,
   `SECURITY.md`, `.github/workflows/ci.yml`, `.github/workflows/release.yml`
@@ -128,11 +116,12 @@ strict local Executor Agent without manual file edits or git/gh operations.
 
 ## Open Issues
 
-- None known; full VERIFY green on the v0.1.2 early-preview release.
+- None known; full VERIFY green on the v0.1.3 prep baseline.
 
 ## Next Steps
 
-- Confirm Release workflow for `v0.1.2` publishes `a2a`, `install.sh`,
-  `SHA256SUMS`.
-- Smoke-test `install.sh --ref v0.1.2` and `a2a update --check`.
+- Cut signed `v0.1.3` tag and confirm the Release workflow publishes `a2a`,
+  `install.sh`, and `SHA256SUMS`.
+- Smoke-test `install.sh --ref v0.1.3`, `a2a update --check`, and the background
+  update check / prompt-change notice.
 - Continue `0.x` via new `@A2A` packets; `1.0` only on explicit approval.
