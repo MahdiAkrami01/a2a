@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.5] - 2026-12-24
+
+> **Early pre-1.0 preview:** `0.1.5` (`v0.1.5`) is an early development release and is **not production-ready**.
+
 ### Changed
 
 - `a2a start` now skips license files (`LICENSE*`, `LICENCE*`, `COPYING*`, case-insensitive) to save bundle context, while tracked license diffs stay visible in `a2a review`.
@@ -104,7 +108,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `.a2a/config` is parsed as plain `KEY=VALUE` data without `eval` or `source`.
 - Bundle and review generation exclude secrets (`.env` and variants, except example templates), lockfiles, `.a2a/out/`, `vendor/`, `node_modules/`, build output, and binary assets.
 
-[Unreleased]: https://github.com/MahdiAkrami01/a2a/compare/v0.1.4...HEAD
+[Unreleased]: https://github.com/MahdiAkrami01/a2a/compare/v0.1.5...HEAD
+[0.1.5]: https://github.com/MahdiAkrami01/a2a/compare/v0.1.4...v0.1.5
 [0.1.4]: https://github.com/MahdiAkrami01/a2a/compare/v0.1.3...v0.1.4
 [0.1.3]: https://github.com/MahdiAkrami01/a2a/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/MahdiAkrami01/a2a/compare/v0.1.1...v0.1.2

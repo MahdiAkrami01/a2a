@@ -5,7 +5,7 @@
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE)
 
 > [!WARNING]
-> `a2a` is in **early `0.x` development** (current release **`v0.1.4`**) and is **not production-ready**.
+> `a2a` is in **early `0.x` development** (current release **`v0.1.5`**) and is **not production-ready**.
 > Interfaces may change until a stable `1.0` release is explicitly approved by the Product Owner.
 
 A vendor-neutral, single-binary Bash CLI that orchestrates a Product Owner, an AI Leader, and a strict local Agent through atomic `@A2A` packets — zero manual git or file edits by the human.

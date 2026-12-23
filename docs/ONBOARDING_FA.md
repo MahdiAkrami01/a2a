@@ -2,7 +2,7 @@
 
 `a2a` یک CLI تک‌فایلی و مستقل از فروشنده است که چرخهٔ **Zero-Ops Agent-to-Agent** را در یک مخزن گیت ساده راه می‌اندازد: بدون دیمن، بدون سرویس و بدون چارچوب پیکربندی. فقط یک مخزن گیت و یک فضای کاری `.a2a/` لازم است.
 
-> **هشدار پیش از ۱٫۰:** `a2a` همچنان در مرحلهٔ توسعهٔ `0.x` است و نسخهٔ فعلی (`v0.1.4`) یک پیش‌نمایش اولیه است و هنوز آمادهٔ استفادهٔ تولیدی نیست.
+> **هشدار پیش از ۱٫۰:** `a2a` همچنان در مرحلهٔ توسعهٔ `0.x` است و نسخهٔ فعلی (`v0.1.5`) یک پیش‌نمایش اولیه است و هنوز آمادهٔ استفادهٔ تولیدی نیست.
 
 ---
 
@@ -49,7 +49,7 @@ export PATH="$HOME/.local/bin:$PATH"
 curl -fsSL https://raw.githubusercontent.com/MahdiAkrami01/a2a/main/install.sh | bash -s -- --dir "$HOME/bin"
 
 # نصب از یک tag یا branch مشخص
-curl -fsSL https://raw.githubusercontent.com/MahdiAkrami01/a2a/main/install.sh | bash -s -- --ref v0.1.4
+curl -fsSL https://raw.githubusercontent.com/MahdiAkrami01/a2a/main/install.sh | bash -s -- --ref v0.1.5
 
 # حذف نصب
 curl -fsSL https://raw.githubusercontent.com/MahdiAkrami01/a2a/main/install.sh | bash -s -- --uninstall
@@ -284,7 +284,7 @@ a2a cp    # همان a2a checkpoint
 ```bash
 a2a u                  # همان a2a update
 a2a u --check          # فقط بررسی: خروج ۰ = به‌روز، ۱۰ = نسخهٔ جدید موجود
-a2a u --ref v0.1.4
+a2a u --ref v0.1.5
 a2a u --force          # نصب مجدد حتی اگر به‌روز باشد
 ```
 
