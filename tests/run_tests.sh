@@ -1432,6 +1432,110 @@ test_17_async_update_check() {
   assert_not_contains "$err" "update available"
 }
 
+test_18_prompt_change_notice() {
+  local d root rel base port server_pid i ready hash
+  local modbin samebin out err cache1 cache2 cache3 p
+  local current_agent current_leader prompt_state
+  d=$(mktemp -d "$WORK/t18.XXXXXX")
+  root="$d/server"
+  rel="$root/test/a2a/releases/download/v9.9.9"
+  mkdir -p "$rel" "$root/repos/test/a2a/releases"
+  printf '{"tag_name":"v9.9.9"}\n' > "$root/repos/test/a2a/releases/latest"
+
+  port=$(pick_port)
+  ( cd "$root" || exit 1
+    exec python3 -m http.server "$port" --bind 127.0.0.1 > "$d/server.log" 2>&1
+  ) &
+  server_pid=$!
+  printf '%s\n' "$server_pid" >> "$WORK/server.pids"
+  MOCK_SERVER_PID="$server_pid"
+  trap cleanup_mock EXIT
+
+  base="http://127.0.0.1:${port}"
+  ready=0
+  for (( i = 0; i < 50; i++ )); do
+    if curl -fsS "$base/repos/test/a2a/releases/latest" > /dev/null 2>&1; then
+      ready=1
+      break
+    fi
+    sleep 0.1
+  done
+  assert_eq "$ready" "1" "mock http server readiness (prompt notice)"
+
+  export A2A_REPO="test/a2a"
+  export A2A_API_URL="$base"
+  export A2A_RELEASE_URL="$base"
+  export A2A_RAW_URL="$base/raw"
+
+  # 1. release with modified agent prompt only -> warning mentions a2a agent only
+  write_release_binary "$rel/a2a" "9.9.9"
+  sed -i 's/You are the strict A2A Executor Agent\./You are the strict A2A Executor Agent (revised)./' "$rel/a2a"
+  chmod 0755 "$rel/a2a"
+  hash=$(sha256sum "$rel/a2a" | awk '{print $1}')
+  printf '%s  a2a\n' "$hash" > "$rel/SHA256SUMS"
+
+  modbin="$d/modup"
+  mkdir -p "$modbin"
+  cp "$A2A_BIN" "$modbin/a2a"
+  chmod 0755 "$modbin/a2a"
+  cache1="$d/cache1"
+  out="$d/update_agent.out"
+  XDG_CACHE_HOME="$cache1" A2A_PLAIN=1 A2A_NO_UPDATE_CHECK=0 \
+    "$modbin/a2a" update > "$out" 2>&1
+  assert_eq "$("$modbin/a2a" --version)" "a2a 9.9.9 (deadbee, 2026-01-02)" "prompt notice upgraded version"
+  assert_contains "$out" "system prompt changed"
+  assert_contains "$out" "a2a agent"
+  assert_not_contains "$out" "a2a leader"
+  prompt_state="$cache1/a2a/prompt_state"
+  [[ -f "$prompt_state" ]] || die "update did not write prompt_state"
+  current_agent=$(A2A_NO_UPDATE_CHECK=1 "$modbin/a2a" --no-clip --plain agent 2>/dev/null | sha256sum | awk '{print $1}')
+  assert_line_present "$prompt_state" "AGENT_SHA=$current_agent"
+
+  # 2. release with identical prompts -> no prompt-change warning
+  write_release_binary "$rel/a2a" "9.9.9"
+  hash=$(sha256sum "$rel/a2a" | awk '{print $1}')
+  printf '%s  a2a\n' "$hash" > "$rel/SHA256SUMS"
+  samebin="$d/sameup"
+  mkdir -p "$samebin"
+  cp "$A2A_BIN" "$samebin/a2a"
+  chmod 0755 "$samebin/a2a"
+  cache2="$d/cache2"
+  out="$d/update_same.out"
+  XDG_CACHE_HOME="$cache2" A2A_PLAIN=1 A2A_NO_UPDATE_CHECK=0 \
+    "$samebin/a2a" update > "$out" 2>&1
+  assert_eq "$("$samebin/a2a" --version)" "a2a 9.9.9 (deadbee, 2026-01-02)" "same-prompt upgraded version"
+  assert_not_contains "$out" "system prompt changed"
+  assert_not_contains "$out" "a2a agent"
+  assert_not_contains "$out" "a2a leader"
+
+  # 3. out-of-band upgrade -> one-time stderr warning, then silent
+  p="$d/project"
+  mkdir -p "$p"
+  cd "$p" || exit 1
+  "$A2A_BIN" init -y > "$d/init.out" 2>&1
+  current_agent=$(A2A_NO_UPDATE_CHECK=1 "$A2A_BIN" --no-clip --plain agent 2>/dev/null | sha256sum | awk '{print $1}')
+  current_leader=$(A2A_NO_UPDATE_CHECK=1 "$A2A_BIN" --no-clip --plain leader 2>/dev/null | sha256sum | awk '{print $1}')
+  cache3="$d/cache3"
+  mkdir -p "$cache3/a2a"
+  prompt_state="$cache3/a2a/prompt_state"
+  printf 'AGENT_SHA=%s\nLEADER_SHA=%s\n' "$current_agent" "0000000000000000000000000000000000000000000000000000000000000000" > "$prompt_state"
+
+  err="$d/oob1.err"
+  XDG_CACHE_HOME="$cache3" A2A_NO_UPDATE_CHECK=0 A2A_UPDATE_NOTICE_FORCE=1 \
+    "$A2A_BIN" s < /dev/null > "$d/oob1.out" 2> "$err"
+  assert_contains "$err" "system prompt changed"
+  assert_contains "$err" "a2a leader"
+  assert_not_contains "$err" "a2a agent"
+  assert_line_present "$prompt_state" "AGENT_SHA=$current_agent"
+  assert_line_present "$prompt_state" "LEADER_SHA=$current_leader"
+
+  err="$d/oob2.err"
+  XDG_CACHE_HOME="$cache3" A2A_NO_UPDATE_CHECK=0 A2A_UPDATE_NOTICE_FORCE=1 \
+    "$A2A_BIN" s < /dev/null > "$d/oob2.out" 2> "$err"
+  assert_not_contains "$err" "system prompt changed"
+  assert_not_contains "$err" "a2a leader"
+}
+
 FAILED=0
 
 run_test() {
@@ -1468,6 +1572,7 @@ run_test "14 clipboard feedback" test_14_clipboard_feedback
 run_test "15 clean out, padding, and skips" test_15_clean_out_padding_and_skips
 run_test "16 update progress UX" test_16_update_progress_ux
 run_test "17 async update check and notice" test_17_async_update_check
+run_test "18 prompt change notice" test_18_prompt_change_notice
 
 if (( FAILED > 0 )); then
   printf '%d test(s) failed\n' "$FAILED" >&2

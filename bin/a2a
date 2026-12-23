@@ -1328,27 +1328,8 @@ EOF
   printf '%s %sa2a: STATE.md target <150 lines%s\n' "$UI_TIP" "$UI_GREEN" "$UI_RESET"
 }
 
-cmd_agent() {
-  while (( $# > 0 )); do
-    case "$1" in
-      -h|--help)
-        usage_agent
-        return 0
-        ;;
-      -*)
-        printf '%s %sa2a: agent: unknown option: %s%s\n' "$UI_BAD" "$ER_RED" "$1" "$ER_RESET" >&2
-        return 2
-        ;;
-      *)
-        printf '%s %sa2a: agent: unexpected argument: %s%s\n' "$UI_BAD" "$ER_RED" "$1" "$ER_RESET" >&2
-        return 2
-        ;;
-    esac
-  done
-  local tmp
-  tmp=$(make_temp)
-  register_temp "$tmp"
-  cat > "$tmp" <<'EOF'
+print_agent_prompt() {
+  cat <<'EOF'
 You are the strict A2A Executor Agent.
 
 GIT SAFETY:
@@ -1375,6 +1356,29 @@ ST: PASS | FAIL | BLOCKED
 EXIT: <code>
 DEV: <none OR last 3 lines of error>
 EOF
+}
+
+cmd_agent() {
+  while (( $# > 0 )); do
+    case "$1" in
+      -h|--help)
+        usage_agent
+        return 0
+        ;;
+      -*)
+        printf '%s %sa2a: agent: unknown option: %s%s\n' "$UI_BAD" "$ER_RED" "$1" "$ER_RESET" >&2
+        return 2
+        ;;
+      *)
+        printf '%s %sa2a: agent: unexpected argument: %s%s\n' "$UI_BAD" "$ER_RED" "$1" "$ER_RESET" >&2
+        return 2
+        ;;
+    esac
+  done
+  local tmp
+  tmp=$(make_temp)
+  register_temp "$tmp"
+  print_agent_prompt > "$tmp"
   cat "$tmp"
   if clipboard_try "$tmp"; then
     printf '\n%s %sa2a: agent prompt copied to clipboard%s\n' "$UI_CLIP" "$ER_GREEN" "$ER_RESET" >&2
@@ -1384,27 +1388,8 @@ EOF
   rm -f "$tmp"
 }
 
-cmd_leader() {
-  while (( $# > 0 )); do
-    case "$1" in
-      -h|--help)
-        usage_leader
-        return 0
-        ;;
-      -*)
-        printf '%s %sa2a: leader: unknown option: %s%s\n' "$UI_BAD" "$ER_RED" "$1" "$ER_RESET" >&2
-        return 2
-        ;;
-      *)
-        printf '%s %sa2a: leader: unexpected argument: %s%s\n' "$UI_BAD" "$ER_RED" "$1" "$ER_RESET" >&2
-        return 2
-        ;;
-    esac
-  done
-  local tmp
-  tmp=$(make_temp)
-  register_temp "$tmp"
-  cat > "$tmp" <<'EOF'
+print_leader_prompt() {
+  cat <<'EOF'
 You are the A2A Leader (architect, planner, and code auditor).
 
 ROLES:
@@ -1451,6 +1436,29 @@ EXIT: <code>
 DEV: <none OR last 3 lines of error>
 - If STOP_IF triggers (missing_dep, scope_conflict, verify_fail_3x), expect ST: BLOCKED.
 EOF
+}
+
+cmd_leader() {
+  while (( $# > 0 )); do
+    case "$1" in
+      -h|--help)
+        usage_leader
+        return 0
+        ;;
+      -*)
+        printf '%s %sa2a: leader: unknown option: %s%s\n' "$UI_BAD" "$ER_RED" "$1" "$ER_RESET" >&2
+        return 2
+        ;;
+      *)
+        printf '%s %sa2a: leader: unexpected argument: %s%s\n' "$UI_BAD" "$ER_RED" "$1" "$ER_RESET" >&2
+        return 2
+        ;;
+    esac
+  done
+  local tmp
+  tmp=$(make_temp)
+  register_temp "$tmp"
+  print_leader_prompt > "$tmp"
   cat "$tmp"
   if clipboard_try "$tmp"; then
     printf '\n%s %sa2a: leader prompt copied to clipboard%s\n' "$UI_CLIP" "$ER_GREEN" "$ER_RESET" >&2
@@ -1493,6 +1501,75 @@ update_cache_write() {
   else
     rm -f -- "$tmp"
   fi
+  return 0
+}
+
+prompt_state_write() {
+  local agent_sha="${1:-}"
+  local leader_sha="${2:-}"
+  local cache_dir cache_file tmp
+  cache_dir=$(a2a_cache_dir)
+  mkdir -p "$cache_dir" 2>/dev/null || return 0
+  cache_file="$cache_dir/prompt_state"
+  tmp=$(mktemp "$cache_dir/.prompt_state.XXXXXX" 2>/dev/null) || return 0
+  if printf 'AGENT_SHA=%s\nLEADER_SHA=%s\n' "$agent_sha" "$leader_sha" > "$tmp"; then
+    mv -f -- "$tmp" "$cache_file" || rm -f -- "$tmp"
+  else
+    rm -f -- "$tmp"
+  fi
+  return 0
+}
+
+prompt_change_report() {
+  local old_agent="${1:-}"
+  local new_agent="${2:-}"
+  local old_leader="${3:-}"
+  local new_leader="${4:-}"
+  local fd="${5:-2}"
+  local agent_changed=0 leader_changed=0
+  if [[ -n "$old_agent" && -n "$new_agent" && "$old_agent" != "$new_agent" ]]; then
+    agent_changed=1
+  fi
+  if [[ -n "$old_leader" && -n "$new_leader" && "$old_leader" != "$new_leader" ]]; then
+    leader_changed=1
+  fi
+  if (( agent_changed == 0 && leader_changed == 0 )); then
+    return 0
+  fi
+  printf 'a2a: system prompt changed:\n' >&"$fd"
+  if (( agent_changed == 1 )); then
+    printf "  - Executor Agent prompt changed: run 'a2a agent' to refresh\n" >&"$fd"
+  fi
+  if (( leader_changed == 1 )); then
+    printf "  - Leader prompt changed: run 'a2a leader' to refresh\n" >&"$fd"
+  fi
+  return 0
+}
+
+prompt_state_check_maybe() {
+  if [[ "${A2A_NO_UPDATE_CHECK:-0}" == "1" ]]; then
+    return 0
+  fi
+  local agent_sha leader_sha state_file old_agent old_leader
+  agent_sha=$(print_agent_prompt | sha256_stdin 2>/dev/null) || agent_sha=""
+  leader_sha=$(print_leader_prompt | sha256_stdin 2>/dev/null) || leader_sha=""
+  if [[ -z "$agent_sha" || -z "$leader_sha" ]]; then
+    return 0
+  fi
+  state_file="$(a2a_cache_dir)/prompt_state"
+  if [[ ! -f "$state_file" ]]; then
+    prompt_state_write "$agent_sha" "$leader_sha"
+    return 0
+  fi
+  old_agent=$(update_cache_read "$state_file" "AGENT_SHA") || old_agent=""
+  old_leader=$(update_cache_read "$state_file" "LEADER_SHA") || old_leader=""
+  if [[ "$old_agent" == "$agent_sha" && "$old_leader" == "$leader_sha" ]]; then
+    return 0
+  fi
+  if [[ -t 2 || "${A2A_UPDATE_NOTICE_FORCE:-0}" == "1" ]]; then
+    prompt_change_report "$old_agent" "$agent_sha" "$old_leader" "$leader_sha" 2
+  fi
+  prompt_state_write "$agent_sha" "$leader_sha"
   return 0
 }
 
@@ -1623,6 +1700,19 @@ sha256_file() {
     printf '%s %sa2a: sha256sum or shasum is required%s\n' "$UI_BAD" "$ER_RED" "$ER_RESET" >&2
     return 1
   fi
+}
+
+sha256_stdin() {
+  local out=""
+  if command -v sha256sum >/dev/null 2>&1; then
+    out=$(sha256sum 2>/dev/null) || return 1
+  elif command -v shasum >/dev/null 2>&1; then
+    out=$(shasum -a 256 2>/dev/null) || return 1
+  else
+    return 1
+  fi
+  [[ -n "$out" ]] || return 1
+  printf '%s\n' "${out%% *}"
 }
 
 validate_a2a_binary() {
@@ -2095,6 +2185,10 @@ cmd_update() {
     return 1
   fi
 
+  local old_agent_sha old_leader_sha
+  old_agent_sha=$(print_agent_prompt | sha256_stdin 2>/dev/null) || old_agent_sha=""
+  old_leader_sha=$(print_leader_prompt | sha256_stdin 2>/dev/null) || old_leader_sha=""
+
   local inst_out inst_err
   inst_out=$(make_temp)
   inst_err=$(make_temp)
@@ -2103,6 +2197,14 @@ cmd_update() {
   fi
   A2A_UPDATE_TMP=""
   update_cache_write "$target_norm"
+
+  local new_agent_sha new_leader_sha
+  new_agent_sha=$(A2A_NO_UPDATE_CHECK=1 "$target_path" --no-clip --plain agent 2>/dev/null | sha256_stdin) || new_agent_sha=""
+  new_leader_sha=$(A2A_NO_UPDATE_CHECK=1 "$target_path" --no-clip --plain leader 2>/dev/null | sha256_stdin) || new_leader_sha=""
+  if [[ -n "$old_agent_sha" && -n "$new_agent_sha" && -n "$old_leader_sha" && -n "$new_leader_sha" ]]; then
+    prompt_change_report "$old_agent_sha" "$new_agent_sha" "$old_leader_sha" "$new_leader_sha" 1
+  fi
+  prompt_state_write "$new_agent_sha" "$new_leader_sha"
 
   printf '%s %sa2a: updated to %s (%s)%s\n' "$UI_PKG" "$UI_GREEN" "$target_version" "$target_path" "$UI_RESET"
   printf '%s %s%s -> %s%s\n' "$UI_INFO" "$UI_BOLD" "$current_version" "$target_version" "$UI_RESET"
@@ -2530,6 +2632,7 @@ main() {
   esac
   if (( skip_update_hooks == 0 )); then
     update_notice_maybe
+    prompt_state_check_maybe
     update_check_async
   fi
   case "$cmd" in
