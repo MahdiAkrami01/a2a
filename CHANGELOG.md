@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- `a2a start` now skips license files (`LICENSE*`, `LICENCE*`, `COPYING*`, case-insensitive) to save bundle context, while tracked license diffs stay visible in `a2a review`.
+
 ## [0.1.4] - 2026-12-23
 
 > **Early pre-1.0 preview:** `0.1.4` (`v0.1.4`) is an early development release and is **not production-ready**.
