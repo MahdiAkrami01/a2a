@@ -1,0 +1,49 @@
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [0.1.0] - 2026-12-23
+
+> **Early pre-1.0 preview:** `0.1.0` (`v0.1.0`) is an early development release and is **not production-ready**.
+
+### Added
+
+- Zero-Ops Leader/Agent CLI with a vendor-neutral three-role model: Human Product Owner (zero manual git/file edits), Leader (architect / planner / code auditor), and Agent (strict local coding executor).
+- `LEADER` command group:
+  - `start` / `s` to bundle repository context into `.a2a/out/bundle_*.txt` and copy the Leader bootstrap prompt, with auto-initialization of git and `.a2a/`.
+  - `review` / `r` to package uncommitted changes into `.a2a/out/review.txt` and `.a2a/out/review_stat.txt`, with clean-tree fallback showing the last commit and tags.
+  - `checkpoint` / `cp` to copy the Zero-Ops checkpoint prompt for refreshing `.a2a/STATE.md` before a fresh Leader chat.
+  - `leader` to print and copy the standalone Leader system prompt.
+- `AGENT` command group: `agent` to print and copy the strict Executor Agent system prompt.
+- `WORKSPACE & CLI` command group:
+  - `init` to initialize `.a2a/` (`RULES.md`, `STATE.md`, `config`, and `out/`) with stack detection for `rust`, `wordpress`, `php`, `node`, `python`, and `generic`.
+  - `check` / `c` to inspect build metadata, effective config, repository status, and dependencies.
+  - `update` / `u` to self-update from the latest verified GitHub release, with `--check`, `--ref`, and `--force`.
+  - `version` / `-v` to report version, commit SHA, and build date.
+  - `help` / `-h` / `--help` with dedicated per-command help topics.
+- Global flags `--no-clip`, `--plain`, and `-h` / `--help`, accepted before or after the subcommand.
+- `.a2a/config` with `MAX_SIZE` bundle size control (default `250KB`) and precedence: CLI `-s` / `--size` > `A2A_SIZE` env > `.a2a/config` `MAX_SIZE` > default.
+- Incremental bundling via `start --changed` (baseline in `.git/a2a.last`) and `start --since <ref>`, plus optional path scoping.
+- Bundle splitting across multiple parts with per-part size limits and manifest metadata.
+- Review packaging for small, medium, and large changesets, including 2-stage audit guidance using `review_stat.txt`.
+- `install.sh` one-line installer with `--dir`, `--ref`, `--uninstall`, and `--plain`, using SHA-256 checksum verification, shebang validation, and Bash syntax checking.
+- Self-update with `SHA256SUMS` verification and atomic binary replacement, including raw-branch fallback with syntax validation.
+- Fork/mirror overrides: `A2A_REPO`, `A2A_API_URL`, `A2A_RAW_URL`, and `A2A_RELEASE_URL`.
+- `@A2A` packet schema (`ID`, `PRE_COMMIT`, `READ`, `ALLOW`, `DENY`, `DO`, `VERIFY`, `GIT`, `STOP_IF`) and `<80`-token `@REPORT` schema (`ID`, `ST`, `EXIT`, `DEV`).
+- Test suite (`tests/run_tests.sh`) covering version metadata, init, stack detection, exclusions, bundle splitting, review, incremental bundling, prompts, install/update end-to-end, config precedence, UI policy, help, and strict argument validation.
+- GitHub Actions CI workflow (ShellCheck + tests + version check) and Release workflow triggered by `v*` tags that stamps commit/build date metadata and publishes `a2a`, `install.sh`, and `SHA256SUMS`.
+- Documentation: `README.md`, Persian onboarding guide (`docs/ONBOARDING_FA.md`), `CONTRIBUTING.md`, `SECURITY.md`, and this changelog.
+
+### Security
+
+- `install.sh` and `a2a update` verify release assets against `SHA256SUMS` before installing, and validate shebang and Bash syntax before replacing the binary.
+- `.a2a/config` is parsed as plain `KEY=VALUE` data without `eval` or `source`.
+- Bundle and review generation exclude secrets (`.env` and variants, except example templates), lockfiles, `.a2a/out/`, `vendor/`, `node_modules/`, build output, and binary assets.
+
+[Unreleased]: https://github.com/MahdiAkrami01/a2a/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/MahdiAkrami01/a2a/releases/tag/v0.1.0
