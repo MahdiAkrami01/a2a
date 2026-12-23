@@ -3,10 +3,10 @@
 - Repo kind: legacy
 - Stack: generic
 - VERIFY: shellcheck bin/a2a install.sh tests/run_tests.sh && ./tests/run_tests.sh
-- Version: 0.1.0
+- Version: 0.1.1
 - License: AGPL-3.0-or-later
-- Updated: 2026-12-23 (clean signed v0.1.0 early-preview baseline)
-- Release: v0.1.0
+- Updated: 2026-12-23 (v0.1.1 early-preview release with clipboard feedback)
+- Release: v0.1.1
 
 ## Project Goal
 
@@ -14,9 +14,9 @@
 human Product Owner coordinate an AI Leader (architect/planner/auditor) and a
 strict local Executor Agent without manual file edits or git/gh operations.
 
-## Current Baseline — v0.1.0 (early preview)
+## Current Baseline — v0.1.1 (early preview)
 
-- `VERSION` is `0.1.0`; `bin/a2a` `A2A_VERSION="0.1.0"`.
+- `VERSION` is `0.1.1`; `bin/a2a` `A2A_VERSION="0.1.1"`.
 - Pre-1.0 policy: this is an early development preview and not production-ready.
   Do not promote to `1.0` until the Product Owner explicitly approves.
 - Permanent standards and red lines are baked into `bin/a2a` prompts and the
@@ -72,7 +72,18 @@ strict local Executor Agent without manual file edits or git/gh operations.
   for signing red lines, Gitmoji, `0.1.0` policy, GitHub metadata, Zero-Ops.
 - Clean git history rebuilt with signed commits; `v0.1.0` signed tag.
 
-## Finalized CLI Surface (v0.1.0)
+### T10 — Clipboard Feedback
+- Explicit clipboard confirmation messages across `start`, `review`, and
+  `checkpoint`, plus `--no-clip` / unavailable-clipboard notices on stderr and
+  next-step tips for Leader bundle attachment.
+- `test_14_clipboard_feedback` added to `tests/run_tests.sh`.
+
+### T11 — Release v0.1.1
+- Bumped `VERSION` and `A2A_VERSION` to `0.1.1`; updated `CHANGELOG.md`
+  (`0.1.1` section and compare links); refreshed `.a2a/STATE.md`.
+- Signed `v0.1.1` release cut from the verified `0.1.1` baseline.
+
+## Finalized CLI Surface (v0.1.1)
 
 LEADER:
 - `start`, `s` — daily context bundling + Leader bootstrap prompt (auto-init)
@@ -107,7 +118,7 @@ GLOBAL FLAGS:
 ## Files in Play
 
 - `bin/a2a`, `install.sh`, `tests/run_tests.sh`
-- `VERSION` (`0.1.0`)
+- `VERSION` (`0.1.1`)
 - `.a2a/RULES.md`, `.a2a/STATE.md`
 - `README.md`, `docs/ONBOARDING_FA.md`, `CHANGELOG.md`, `CONTRIBUTING.md`,
   `SECURITY.md`
@@ -122,12 +133,12 @@ GLOBAL FLAGS:
 
 ## Open Issues
 
-- None known; full VERIFY green on the v0.1.0 early-preview baseline.
+- None known; full VERIFY green on the v0.1.1 early-preview release.
 
 ## Next Steps
 
-- Confirm Release workflow for `v0.1.0` publishes `a2a`, `install.sh`,
+- Confirm Release workflow for `v0.1.1` publishes `a2a`, `install.sh`,
   `SHA256SUMS`.
-- Smoke-test `install.sh --ref v0.1.0` and `a2a update --check`.
+- Smoke-test `install.sh --ref v0.1.1` and `a2a update --check`.
 - Continue `0.x` development via new `@A2A` packets; `1.0` only upon explicit
   Product Owner approval.

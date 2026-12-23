@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-23
+
+> **Early pre-1.0 preview:** `0.1.1` (`v0.1.1`) is an early development release and is **not production-ready**.
+
+### Added
+
+- Explicit clipboard confirmation messages across `start`, `review`, and `checkpoint`, so the Product Owner sees exactly what was copied (or that it was not).
+- `--no-clip` and unavailable-clipboard notices emitted on stderr, keeping stdout clean for piping and scripting.
+- Next-step tips for Leader bundle attachment after bundling and review packaging.
+- `test_14_clipboard_feedback` in `tests/run_tests.sh` covering clipboard confirmations, `--no-clip` / unavailable-clipboard stderr notices, and next-step tips.
+
 ## [0.1.0] - 2026-12-23
 
 > **Early pre-1.0 preview:** `0.1.0` (`v0.1.0`) is an early development release and is **not production-ready**.
@@ -45,5 +56,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `.a2a/config` is parsed as plain `KEY=VALUE` data without `eval` or `source`.
 - Bundle and review generation exclude secrets (`.env` and variants, except example templates), lockfiles, `.a2a/out/`, `vendor/`, `node_modules/`, build output, and binary assets.
 
-[Unreleased]: https://github.com/MahdiAkrami01/a2a/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/MahdiAkrami01/a2a/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/MahdiAkrami01/a2a/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/MahdiAkrami01/a2a/releases/tag/v0.1.0
