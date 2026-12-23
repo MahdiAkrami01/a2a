@@ -3,6 +3,7 @@
 set -euo pipefail
 
 export A2A_NO_CLIP=1
+export A2A_NO_UPDATE_CHECK=1
 unset A2A_SIZE A2A_PLAIN A2A_PART_LIMIT || true
 export GIT_AUTHOR_NAME="${GIT_AUTHOR_NAME:-A2A Test}"
 export GIT_AUTHOR_EMAIL="${GIT_AUTHOR_EMAIL:-a2a@example.invalid}"
@@ -1322,6 +1323,115 @@ EOF
   assert_eq "$(sha256sum "$tmpbin/a2a" | awk '{print $1}')" "$before" "ux binary after failed download"
 }
 
+test_17_async_update_check() {
+  local d p root rel base port server_pid i ready hash cachehome cachefile
+  local out err upbin rc checked_before checked_after
+  d=$(mktemp -d "$WORK/t17.XXXXXX")
+  root="$d/server"
+  rel="$root/test/a2a/releases/download/v9.9.9"
+  mkdir -p "$rel" "$root/repos/test/a2a/releases"
+  printf '{"tag_name":"v9.9.9"}\n' > "$root/repos/test/a2a/releases/latest"
+  write_release_binary "$rel/a2a" "9.9.9"
+  hash=$(sha256sum "$rel/a2a" | awk '{print $1}')
+  printf '%s  a2a\n' "$hash" > "$rel/SHA256SUMS"
+
+  port=$(pick_port)
+  ( cd "$root" || exit 1
+    exec python3 -m http.server "$port" --bind 127.0.0.1 > "$d/server.log" 2>&1
+  ) &
+  server_pid=$!
+  printf '%s\n' "$server_pid" >> "$WORK/server.pids"
+  MOCK_SERVER_PID="$server_pid"
+  trap cleanup_mock EXIT
+
+  base="http://127.0.0.1:${port}"
+  ready=0
+  for (( i = 0; i < 50; i++ )); do
+    if curl -fsS "$base/repos/test/a2a/releases/latest" > /dev/null 2>&1; then
+      ready=1
+      break
+    fi
+    sleep 0.1
+  done
+  assert_eq "$ready" "1" "mock http server readiness (update check)"
+
+  export A2A_REPO="test/a2a"
+  export A2A_API_URL="$base"
+  export A2A_RELEASE_URL="$base"
+  export A2A_RAW_URL="$base/raw"
+
+  cachehome="$d/cache"
+  export XDG_CACHE_HOME="$cachehome"
+  cachefile="$cachehome/a2a/update_check"
+
+  p="$d/project"
+  mkdir -p "$p"
+  cd "$p" || exit 1
+  "$A2A_BIN" init -y > "$d/init.out" 2>&1
+
+  # 1. normal command populates cache asynchronously without touching stdout
+  out="$d/s1.out"
+  err="$d/s1.err"
+  A2A_NO_UPDATE_CHECK=0 "$A2A_BIN" s < /dev/null > "$out" 2> "$err"
+  assert_contains "$out" "wrote"
+  assert_not_contains "$out" "update available"
+  assert_not_contains "$err" "update available"
+  for (( i = 0; i < 100; i++ )); do
+    [[ -f "$cachefile" ]] && break
+    sleep 0.1
+  done
+  [[ -f "$cachefile" ]] || die "async update check did not write cache file"
+  assert_line_present "$cachefile" "LATEST=9.9.9"
+  grep -qE '^CHECKED_AT=[0-9]+$' "$cachefile" || die "cache missing numeric CHECKED_AT"
+  checked_before=$(awk 'index($0, "CHECKED_AT=") == 1 { print substr($0, 12); exit }' "$cachefile")
+
+  # 2. next command emits notice on stderr when LATEST > A2A_VERSION
+  out="$d/s2.out"
+  err="$d/s2.err"
+  A2A_NO_UPDATE_CHECK=0 A2A_UPDATE_NOTICE_FORCE=1 "$A2A_BIN" s < /dev/null > "$out" 2> "$err"
+  assert_not_contains "$out" "update available"
+  assert_contains "$err" "a2a: update available: ${CURRENT_VERSION} -> 9.9.9 (run 'a2a update')"
+  checked_after=$(awk 'index($0, "CHECKED_AT=") == 1 { print substr($0, 12); exit }' "$cachefile")
+  assert_eq "$checked_after" "$checked_before" "TTL should skip refresh of CHECKED_AT"
+
+  # 3a. no notice when LATEST <= A2A_VERSION
+  printf 'CHECKED_AT=%s\nLATEST=0.0.1\n' "$(date +%s)" > "$cachefile"
+  err="$d/s3a.err"
+  A2A_NO_UPDATE_CHECK=0 A2A_UPDATE_NOTICE_FORCE=1 "$A2A_BIN" s < /dev/null > "$d/s3a.out" 2> "$err"
+  assert_not_contains "$err" "update available"
+
+  # 3b. no notice when A2A_NO_UPDATE_CHECK=1
+  printf 'CHECKED_AT=%s\nLATEST=9.9.9\n' "$(date +%s)" > "$cachefile"
+  err="$d/s3b.err"
+  A2A_NO_UPDATE_CHECK=1 A2A_UPDATE_NOTICE_FORCE=1 "$A2A_BIN" s < /dev/null > "$d/s3b.out" 2> "$err"
+  assert_not_contains "$err" "update available"
+
+  # 4. successful a2a update refreshes cache so stale notices disappear
+  printf 'CHECKED_AT=%s\nLATEST=9.9.9\n' "$(date +%s)" > "$cachefile"
+  upbin="$d/upgrade"
+  mkdir -p "$upbin"
+  cp "$A2A_BIN" "$upbin/a2a"
+  chmod 0755 "$upbin/a2a"
+  rc=0
+  A2A_NO_UPDATE_CHECK=0 A2A_PLAIN=1 "$upbin/a2a" update > "$d/update.out" 2>&1 || rc=$?
+  assert_eq "$rc" "0" "update exit code"
+  assert_eq "$("$upbin/a2a" --version)" "a2a 9.9.9 (deadbee, 2026-01-02)" "update upgraded version"
+  assert_line_present "$cachefile" "LATEST=9.9.9"
+  err="$d/s4.err"
+  A2A_NO_UPDATE_CHECK=0 A2A_UPDATE_NOTICE_FORCE=1 "$upbin/a2a" s < /dev/null > "$d/s4.out" 2> "$err"
+  assert_not_contains "$err" "update available"
+
+  # 4b. update --check up to date refreshes a stale cache as well
+  printf 'CHECKED_AT=%s\nLATEST=10.0.0\n' "$(date +%s)" > "$cachefile"
+  rc=0
+  A2A_NO_UPDATE_CHECK=0 "$upbin/a2a" update --check > "$d/check.out" 2>&1 || rc=$?
+  assert_eq "$rc" "0" "up-to-date update --check exit code"
+  assert_line_present "$cachefile" "LATEST=9.9.9"
+  err="$d/s4b.err"
+  A2A_NO_UPDATE_CHECK=0 A2A_UPDATE_NOTICE_FORCE=1 "$upbin/a2a" s < /dev/null > "$d/s4b.out" 2> "$err"
+  assert_not_contains "$err" "update available"
+}
+
 FAILED=0
 
 run_test() {
@@ -1357,6 +1467,7 @@ run_test "13 dedicated help and strict argument validation" test_13_help_and_str
 run_test "14 clipboard feedback" test_14_clipboard_feedback
 run_test "15 clean out, padding, and skips" test_15_clean_out_padding_and_skips
 run_test "16 update progress UX" test_16_update_progress_ux
+run_test "17 async update check and notice" test_17_async_update_check
 
 if (( FAILED > 0 )); then
   printf '%d test(s) failed\n' "$FAILED" >&2

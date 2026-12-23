@@ -1460,6 +1460,132 @@ EOF
   rm -f "$tmp"
 }
 
+a2a_cache_dir() {
+  printf '%s\n' "${XDG_CACHE_HOME:-$HOME/.cache}/a2a"
+}
+
+update_cache_read() {
+  local file="$1"
+  local key="$2"
+  [[ -f "$file" ]] || return 0
+  A2A_CACHE_KEY="$key" awk '
+    BEGIN { key = ENVIRON["A2A_CACHE_KEY"]; prefix = key "=" }
+    index($0, prefix) == 1 {
+      sub(/\r$/, "")
+      print substr($0, length(prefix) + 1)
+      exit
+    }
+  ' "$file"
+}
+
+update_cache_write() {
+  local latest="${1:-}"
+  local cache_dir cache_file tmp now
+  latest="${latest#v}"
+  [[ -n "$latest" ]] || return 0
+  cache_dir=$(a2a_cache_dir)
+  mkdir -p "$cache_dir" 2>/dev/null || return 0
+  cache_file="$cache_dir/update_check"
+  now=$(date +%s 2>/dev/null || printf '0')
+  tmp=$(mktemp "$cache_dir/.update_check.XXXXXX" 2>/dev/null) || return 0
+  if printf 'CHECKED_AT=%s\nLATEST=%s\n' "$now" "$latest" > "$tmp"; then
+    mv -f -- "$tmp" "$cache_file" || rm -f -- "$tmp"
+  else
+    rm -f -- "$tmp"
+  fi
+  return 0
+}
+
+version_gt() {
+  local candidate="${1:-}"
+  local current="${2:-}"
+  local cmaj cmin cpat rmaj rmin rpat
+  candidate="${candidate#v}"
+  candidate="${candidate%%-*}"
+  current="${current#v}"
+  current="${current%%-*}"
+  [[ "$candidate" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]] || return 1
+  cmaj=$((10#${BASH_REMATCH[1]}))
+  cmin=$((10#${BASH_REMATCH[2]}))
+  cpat=$((10#${BASH_REMATCH[3]}))
+  [[ "$current" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]] || return 1
+  rmaj=$((10#${BASH_REMATCH[1]}))
+  rmin=$((10#${BASH_REMATCH[2]}))
+  rpat=$((10#${BASH_REMATCH[3]}))
+  if (( cmaj != rmaj )); then
+    if (( cmaj > rmaj )); then return 0; fi
+    return 1
+  fi
+  if (( cmin != rmin )); then
+    if (( cmin > rmin )); then return 0; fi
+    return 1
+  fi
+  if (( cpat > rpat )); then return 0; fi
+  return 1
+}
+
+update_notice_maybe() {
+  if [[ "${A2A_NO_UPDATE_CHECK:-0}" == "1" ]]; then
+    return 0
+  fi
+  local cache_file latest
+  cache_file="$(a2a_cache_dir)/update_check"
+  [[ -f "$cache_file" ]] || return 0
+  latest=$(update_cache_read "$cache_file" "LATEST") || latest=""
+  [[ -n "$latest" ]] || return 0
+  if ! version_gt "$latest" "$A2A_VERSION"; then
+    return 0
+  fi
+  if [[ ! -t 2 && "${A2A_UPDATE_NOTICE_FORCE:-0}" != "1" ]]; then
+    return 0
+  fi
+  printf "a2a: update available: %s -> %s (run 'a2a update')\n" "$A2A_VERSION" "$latest" >&2
+  return 0
+}
+
+update_check_async() {
+  if [[ "${A2A_NO_UPDATE_CHECK:-0}" == "1" ]]; then
+    return 0
+  fi
+  command -v curl >/dev/null 2>&1 || return 0
+  local cache_dir cache_file ttl now checked_at
+  cache_dir=$(a2a_cache_dir)
+  cache_file="$cache_dir/update_check"
+  ttl="${A2A_UPDATE_CHECK_TTL:-86400}"
+  if [[ ! "$ttl" =~ ^[0-9]+$ ]]; then
+    ttl=86400
+  fi
+  now=$(date +%s 2>/dev/null || printf '0')
+  if [[ -f "$cache_file" ]]; then
+    checked_at=$(update_cache_read "$cache_file" "CHECKED_AT") || checked_at=""
+    if [[ "$checked_at" =~ ^[0-9]+$ ]] && (( now - checked_at < ttl )); then
+      return 0
+    fi
+  fi
+  mkdir -p "$cache_dir" 2>/dev/null || return 0
+  (
+    trap - EXIT INT TERM
+    local json tag tmp
+    json=$(curl -fsSL --max-time 30 "${A2A_API_URL}/repos/${A2A_REPO}/releases/latest" 2>/dev/null) || exit 0
+    tag=$(printf '%s' "$json" \
+      | grep -o '"tag_name"[[:space:]]*:[[:space:]]*"[^"]*"' \
+      | head -n 1 \
+      | sed -E 's/.*"tag_name"[[:space:]]*:[[:space:]]*"([^"]*)".*/\1/' || exit 0)
+    [[ -n "$tag" ]] || exit 0
+    tag="${tag#v}"
+    tmp=$(mktemp "$cache_dir/.update_check.XXXXXX") || exit 0
+    if ! printf 'CHECKED_AT=%s\nLATEST=%s\n' "$now" "$tag" > "$tmp"; then
+      rm -f -- "$tmp"
+      exit 0
+    fi
+    if ! mv -f -- "$tmp" "$cache_file"; then
+      rm -f -- "$tmp"
+      exit 0
+    fi
+  ) </dev/null >/dev/null 2>&1 &
+  return 0
+}
+
 latest_release_tag() {
   local json tag
   if ! json=$(curl -fsSL "${A2A_API_URL}/repos/${A2A_REPO}/releases/latest" 2>/dev/null); then
@@ -1902,6 +2028,7 @@ cmd_update() {
 
   if (( check == 1 )); then
     if (( up_to_date == 1 )); then
+      update_cache_write "$target_norm"
       printf '%s %sa2a: up to date (current %s, latest %s)%s\n' "$UI_OK" "$UI_GREEN" "$current_version" "$target_version" "$UI_RESET"
       return 0
     fi
@@ -1910,6 +2037,7 @@ cmd_update() {
   fi
 
   if (( up_to_date == 1 )); then
+    update_cache_write "$target_norm"
     printf '%s %sa2a: up to date (current %s, latest %s)%s\n' "$UI_OK" "$UI_GREEN" "$current_version" "$target_version" "$UI_RESET"
     return 0
   fi
@@ -1974,6 +2102,7 @@ cmd_update() {
     return 1
   fi
   A2A_UPDATE_TMP=""
+  update_cache_write "$target_norm"
 
   printf '%s %sa2a: updated to %s (%s)%s\n' "$UI_PKG" "$UI_GREEN" "$target_version" "$target_path" "$UI_RESET"
   printf '%s %s%s -> %s%s\n' "$UI_INFO" "$UI_BOLD" "$current_version" "$target_version" "$UI_RESET"
@@ -2381,6 +2510,27 @@ main() {
   local -a rest=()
   if (( ${#filtered[@]} > 1 )); then
     rest=("${filtered[@]:1}")
+  fi
+  local skip_update_hooks=1
+  local saw_sep=0
+  case "$cmd" in
+    init|start|s|review|r|checkpoint|cp|leader|agent|check|c)
+      skip_update_hooks=0
+      for a in "${rest[@]}"; do
+        if (( saw_sep == 0 )) && [[ "$a" == "--" ]]; then
+          saw_sep=1
+          continue
+        fi
+        if (( saw_sep == 0 )) && [[ "$a" == "-h" || "$a" == "--help" ]]; then
+          skip_update_hooks=1
+          break
+        fi
+      done
+      ;;
+  esac
+  if (( skip_update_hooks == 0 )); then
+    update_notice_maybe
+    update_check_async
   fi
   case "$cmd" in
     init) cmd_init "${rest[@]}" ;;
