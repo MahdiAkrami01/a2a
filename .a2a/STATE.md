@@ -5,8 +5,8 @@
 - VERIFY: shellcheck bin/a2a install.sh tests/run_tests.sh && ./tests/run_tests.sh
 - Version: 0.1.3
 - License: AGPL-3.0-or-later
-- Updated: 2026-12-23 (v0.1.3 release prep: async update check, prompt-change alerts, file-first review, autonomous Leader)
-- Release: v0.1.3
+- Updated: 2026-12-24 (post-v0.1.3 checkpoint: T22 committed, signed tag v0.1.3 created, main + v0.1.3 pushed to origin)
+- Release: v0.1.3 (released, signed tag pushed)
 
 ## Project Goal
 
@@ -14,9 +14,10 @@
 human Product Owner coordinate an AI Leader (architect/planner/auditor) and a
 strict local Executor Agent without manual file edits or git/gh operations.
 
-## Current Baseline — v0.1.3 (early preview)
+## Current Baseline — v0.1.3 (released, early preview)
 
-- `VERSION` is `0.1.3`; `bin/a2a` `A2A_VERSION="0.1.3"`.
+- `VERSION` is `0.1.3`; `bin/a2a` `A2A_VERSION="0.1.3"`; signed tag `v0.1.3`
+  created and pushed with `main` to `origin`.
 - Pre-1.0 policy: early development preview, not production-ready; do not
   promote to `1.0` until the Product Owner explicitly approves.
 - Permanent standards in `bin/a2a` prompts and `.a2a/RULES.md`:
@@ -81,6 +82,10 @@ strict local Executor Agent without manual file edits or git/gh operations.
   `docs/ONBOARDING_FA.md`, and `.a2a/STATE.md`.
 - `tests/run_tests.sh` covers 18 test groups.
 
+### T22 — Release v0.1.3
+- Committed the `v0.1.3` release prep, created signed tag `v0.1.3`, and pushed
+  `main` + `v0.1.3` to `origin`.
+
 ## Finalized CLI Surface (v0.1.3)
 
 - LEADER: `start`/`s`, `review`/`r`, `checkpoint`/`cp`, `leader`
@@ -93,12 +98,18 @@ strict local Executor Agent without manual file edits or git/gh operations.
 ## Key Decisions
 
 - Single-file Bash binary; no runtime deps beyond git, curl, coreutils.
-- Strict `@A2A` protocol; commits only after audit and Product Owner approval.
+- Strict `@A2A` protocol; Leader autonomously orders routine local commits
+  after audit, while explicit PO approval is reserved for high-impact gates
+  (remote push, tags, releases, `1.0` promotion, breaking/architectural/
+  destructive/security/license changes, or ambiguous product trade-offs).
+- Concise signal-only Leader replies (audit/status + next packet).
 - `.a2a/out/` always ignored and never committed.
-- Prompts copied to clipboard; review/work outputs are file-first.
+- File-first `a2a review` (writes review files; copies only Leader prompt).
+- Non-blocking async update check (`--max-time 30`, 24h TTL,
+  `A2A_NO_UPDATE_CHECK=1` opt-out) plus post-update prompt SHA-256 change
+  detection.
 - Release assets verified by SHA256SUMS and `bash -n` before replacement.
 - Host git/gh config and signing are never modified or bypassed.
-- Background update check never blocks or fails a command.
 
 ## Files in Play
 
@@ -116,12 +127,13 @@ strict local Executor Agent without manual file edits or git/gh operations.
 
 ## Open Issues
 
-- None known; full VERIFY green on the v0.1.3 prep baseline.
+- None known; all 18 test groups green on `v0.1.3`.
 
 ## Next Steps
 
-- Cut signed `v0.1.3` tag and confirm the Release workflow publishes `a2a`,
-  `install.sh`, and `SHA256SUMS`.
-- Smoke-test `install.sh --ref v0.1.3`, `a2a update --check`, and the background
-  update check / prompt-change notice.
-- Continue `0.x` via new `@A2A` packets; `1.0` only on explicit approval.
+- Verify the `v0.1.3` GitHub Release assets `a2a`, `install.sh`, and
+  `SHA256SUMS`.
+- Smoke-test `a2a update`, `install.sh --ref v0.1.3`, the async update check,
+  and post-update prompt-change alert.
+- Push this local checkpoint commit when ready or with the next release; keep
+  `0.x` until explicit PO approval for `1.0`.
