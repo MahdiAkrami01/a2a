@@ -1121,16 +1121,19 @@ test_15_clean_out_padding_and_skips() {
   cd "$p" || exit 1
   "$A2A_BIN" init -y > "$d/init_review.out" 2>&1
   printf 'BASE_TRACKED\n' > tracked.txt
+  printf 'LICENSE_BASE\n' > LICENSE
   git add -A
   git commit -q -m "base"
   printf 'DIRTY_TRACKED\n' >> tracked.txt
+  printf 'LICENSE_TRACKED_EDIT_SECRET\n' >> LICENSE
   mkdir -p .a2a/out
   printf 'stale\n' > .a2a/out/bundle_1.txt
   printf 'stale\n' > .a2a/out/bundle_2.txt
   "$A2A_BIN" r > "$d/r_dirty.out" 2>&1
   [[ ! -e .a2a/out/bundle_1.txt ]] || die "review dirty did not remove stale bundle_1.txt"
   [[ ! -e .a2a/out/bundle_2.txt ]] || die "review dirty did not remove stale bundle_2.txt"
-  git checkout -q -- tracked.txt
+  assert_contains .a2a/out/review.txt "LICENSE_TRACKED_EDIT_SECRET"
+  git checkout -q -- tracked.txt LICENSE
   printf 'stale\n' > .a2a/out/bundle_1.txt
   printf 'stale\n' > .a2a/out/bundle_2.txt
   "$A2A_BIN" r > "$d/r_clean.out" 2>&1
@@ -1147,6 +1150,12 @@ test_15_clean_out_padding_and_skips() {
   printf 'SVG_SECRET\n' > src/logo.svg
   printf 'LOG_SECRET\n' > debug.log
   printf 'GOSUM_SECRET\n' > go.sum
+  printf 'LICENSE_PLAIN_SECRET\n' > LICENSE
+  printf 'LICENSE_MD_SECRET\n' > LICENSE.md
+  printf 'LICENSE_MIT_SECRET\n' > src/LICENSE-MIT
+  printf 'LICENCE_SECRET\n' > LICENCE
+  printf 'COPYING_SECRET\n' > src/COPYING
+  printf 'LICENSE_TXT_SECRET\n' > license.txt
   mkdir -p .a2a/out
   printf 'stale\n' > .a2a/out/review.txt
   printf 'stale\n' > .a2a/out/review_stat.txt
@@ -1163,6 +1172,18 @@ test_15_clean_out_padding_and_skips() {
   assert_not_contains "$all" "logo.svg"
   assert_not_contains "$all" "debug.log"
   assert_not_contains "$all" "go.sum"
+  assert_not_contains "$all" "LICENSE_PLAIN_SECRET"
+  assert_not_contains "$all" "LICENSE_MD_SECRET"
+  assert_not_contains "$all" "LICENSE_MIT_SECRET"
+  assert_not_contains "$all" "LICENCE_SECRET"
+  assert_not_contains "$all" "COPYING_SECRET"
+  assert_not_contains "$all" "LICENSE_TXT_SECRET"
+  assert_not_contains "$all" "===== FILE: LICENSE"
+  assert_not_contains "$all" "===== FILE: LICENCE"
+  assert_not_contains "$all" "===== FILE: COPYING"
+  assert_not_contains "$all" "===== FILE: license.txt"
+  assert_not_contains "$all" "===== FILE: src/LICENSE-MIT"
+  assert_not_contains "$all" "===== FILE: src/COPYING"
 
   # 4. > 10 parts -> zero-padded numbering, prompt path, largest-files hint.
   p="$d/big_proj"

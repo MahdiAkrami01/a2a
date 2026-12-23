@@ -488,6 +488,9 @@ should_skip_path() {
     .env.example|.env.sample|.env.template) ;;
     .env|.env.*) return 0 ;;
   esac
+  case "$base" in
+    [Ll][Ii][Cc][Ee][Nn][SsCc][Ee]|[Ll][Ii][Cc][Ee][Nn][SsCc][Ee].*|[Ll][Ii][Cc][Ee][Nn][SsCc][Ee]-*|[Cc][Oo][Pp][Yy][Ii][Nn][Gg]|[Cc][Oo][Pp][Yy][Ii][Nn][Gg].*|[Cc][Oo][Pp][Yy][Ii][Nn][Gg]-*) return 0 ;;
+  esac
   case "$p" in
     .a2a/STATE.md|.a2a/RULES.md|.gitignore|.github/*) ;;
     *)
