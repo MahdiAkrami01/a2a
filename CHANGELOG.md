@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- `a2a cp` (`checkpoint`) prompt now rewrites `.a2a/STATE.md` as a `<150`-line rolling snapshot (not an append-only log), keeping only current goal, stack, active decisions, files in play, baseline with the last 3-5 changes, open issues, and next steps while history stays in `git log` and `CHANGELOG.md`.
+- Permanent concise-README standard added to the Leader prompts and `.a2a/RULES.md`: concise, scannable, user-focused READMEs with no filler or flag dumps.
+- Streamlined `README.md` rewrite into a concise, scannable guide (value proposition, quick start, workflow, session memory, commands, agent setup, updates, docs/license).
+
 ## [0.1.3] - 2026-12-23
 
 > **Early pre-1.0 preview:** `0.1.3` (`v0.1.3`) is an early development release and is **not production-ready**.
