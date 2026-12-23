@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-23
+
+> **Early pre-1.0 preview:** `0.1.2` (`v0.1.2`) is an early development release and is **not production-ready**.
+
+### Added
+
+- Step-by-step update progress UX in `a2a update`: `Checking`, `Downloading SHA256SUMS`, `Downloading a2a` with KB size, `Verifying SHA-256 checksum` with 12-char digest prefix, `Validating script integrity`, and `Installing`.
+- Live TTY spinner (Braille UTF-8 / ASCII fallback) with parent-shell cached elapsed timer (`date +%s%3N` probe with `$SECONDS` fallback).
+- Plain/non-TTY output without `\r` or cursor-hide escapes, release notes URL for release updates, and unified `EXIT`/`INT`/`TERM` cleanup restoring cursor and stopping active background step PIDs.
+- Non-alarming yellow fallback (`not available; falling back to raw` with `$UI_RESET`) when `SHA256SUMS` is absent on `--ref <branch>` (`mode="auto"`).
+- Top-5 largest included files listing and scope/chunk-size hints on stderr when `a2a start` produces `> 10` parts.
+- Tests `test_15_clean_out_padding_and_skips` and `test_16_update_progress_ux`.
+
+### Changed
+
+- Bidirectional stale `.a2a/out/` cleanup: `a2a review` removes stale `bundle_*.txt` on both dirty and clean trees; `a2a start` removes stale `review.txt` and `review_stat.txt` alongside `bundle_*.txt` after validation.
+- Dynamic zero-padded bundle numbering matching `first_bundle` prompt paths (`bundle_1.txt` for `<10`, `bundle_01.txt` for `10..99`, `bundle_001.txt` for `>=100`).
+- Expanded `should_skip_path()` exclusions (`svg`, `svgz`, `bmp`, `tif`, `tiff`, `avif`, `heic`, `lockb`, `go.sum`, `*.log`, `*.tsbuildinfo`) while keeping `A2A_EXCLUDE_PATHS` unchanged so tracked diffs remain visible in `a2a review`.
+
 ## [0.1.1] - 2026-12-23
 
 > **Early pre-1.0 preview:** `0.1.1` (`v0.1.1`) is an early development release and is **not production-ready**.
@@ -56,6 +75,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `.a2a/config` is parsed as plain `KEY=VALUE` data without `eval` or `source`.
 - Bundle and review generation exclude secrets (`.env` and variants, except example templates), lockfiles, `.a2a/out/`, `vendor/`, `node_modules/`, build output, and binary assets.
 
-[Unreleased]: https://github.com/MahdiAkrami01/a2a/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/MahdiAkrami01/a2a/compare/v0.1.2...HEAD
+[0.1.2]: https://github.com/MahdiAkrami01/a2a/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/MahdiAkrami01/a2a/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/MahdiAkrami01/a2a/releases/tag/v0.1.0

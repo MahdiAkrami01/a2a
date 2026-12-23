@@ -54,6 +54,7 @@ Bundle generation (`a2a start` / `a2a s`) and review packaging (`a2a review` / `
 - Dependency and build directories: `vendor/`, `node_modules/`, `target/`, `dist/`, and `build/` are excluded.
 - Dotfiles and hidden directories are excluded by default, except `.a2a/STATE.md`, `.a2a/RULES.md`, `.gitignore`, and `.github/*`.
 - Minified assets (`*.min.js`, `*.min.css`, `*.map`) and binary/media/font/archive/executable extensions are excluded.
+- Additional `should_skip_path()` exclusions: `go.sum`, `*.log`, `*.tsbuildinfo`, and the `svg`, `svgz`, `bmp`, `tif`, `tiff`, `avif`, `heic`, and `lockb` extensions. These apply to bundle generation and untracked file collection; tracked diffs remain visible in `a2a review`.
 - Non-text files (binary content) are skipped.
 - Untracked files included in `review.txt` are truncated at 50 KB.
 - `.a2a/out/` is added to `.gitignore` by `a2a init`, and the Executor Agent is instructed never to stage `.a2a/out/`.
