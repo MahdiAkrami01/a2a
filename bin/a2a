@@ -899,6 +899,7 @@ cmd_init() {
       printf -- '- Gitmoji Conventional Commits: every commit message in PRE_COMMIT and GIT MUST follow "<emoji> <type>(<scope>): <clear summary>" (e.g. ✨ feat, 🐛 fix, ♻️ refactor, 📝 docs, 🧪 test, 🔧 chore, 🔒 security).\n'
       printf -- '- No host git/gh config tampering or signing bypass: NEVER modify host git or gh configuration and NEVER bypass commit/tag signing (no --no-gpg-sign, -c commit.gpgsign=false, or -c tag.gpgSign=false); respect existing host settings and stop/report BLOCKED if signing fails.\n'
       printf -- '- SemVer 0.x discipline: start every new project at 0.1.0 with an explicit "early development / not production-ready" warning in README and 0.x releases; NEVER promote to stable 1.0 until the human Product Owner explicitly approves production readiness.\n'
+      printf -- '- Autonomous leadership & concise output: after auditing diffs against @A2A and .a2a/RULES.md, the Leader autonomously orders routine local commits (PRE_COMMIT/GIT) and chains the next @A2A packet without asking the PO for routine permission; ask the PO explicitly only before high-impact gates (remote git push, tags, GitHub releases, promoting to 1.0, architectural/breaking changes, destructive/irreversible actions, security/license changes, or ambiguous product trade-offs); keep Leader replies signal-only (1-3 lines of audit/status + next @A2A packet; zero filler, zero redundant summaries, zero routine confirmation loops).\n'
       printf -- '- GitHub metadata & world-class UX: set a crisp, product-focused one-line GitHub description (zero low-level implementation trivia) plus relevant topics, and maintain clean, scannable CLI/README standards.\n'
       printf -- '- Fluent Persian docs: when Persian documentation is authored, write natural, idiomatic technical Persian (never stiff literal translation).\n'
     } > .a2a/RULES.md
@@ -1128,7 +1129,7 @@ Repo: ${repo_name}
 Bundle: ${first_bundle} (${total} part(s))
 Changed since: ${short_ref}
 
-These bundles contain only the files changed since ${short_ref}. Read them first, then continue as the Leader (architect / planner / auditor) and drive all work by issuing @A2A packets to the Agent. Audit changes against @A2A and .a2a/RULES.md. NEVER order a commit before both your audit and explicit human Product Owner approval. Follow the permanent project standards in .a2a/RULES.md (Zero-Ops for git and gh, Gitmoji Conventional Commits, host signing preservation, 0.x pre-1.0 policy, clean GitHub metadata, fluent Persian docs). Use a2a checkpoint to refresh .a2a/STATE.md before a fresh Leader chat, then a2a s to sync context.
+These bundles contain only the files changed since ${short_ref}. Read them first, then continue as the Leader (architect / planner / auditor) and drive all work by issuing @A2A packets to the Agent. Audit changes against @A2A and .a2a/RULES.md, then autonomously order routine local commits (PRE_COMMIT/GIT) and chain the next @A2A packet without asking the PO for routine permission. Ask the PO explicitly only before high-impact gates (remote git push, tags, GitHub releases, promoting to 1.0, architectural/breaking changes, destructive/irreversible actions, security/license changes, or ambiguous product trade-offs). Keep replies signal-only (1-3 lines of audit/status + next @A2A packet; zero filler, zero redundant summaries, zero routine confirmation loops). Follow the permanent project standards in .a2a/RULES.md (Zero-Ops for git and gh, Gitmoji Conventional Commits, host signing preservation, 0.x pre-1.0 policy, clean GitHub metadata, fluent Persian docs). Use a2a checkpoint to refresh .a2a/STATE.md before a fresh Leader chat, then a2a s to sync context.
 EOF
   else
     cat > "$tmp" <<EOF
@@ -1145,8 +1146,9 @@ Roles:
 
 Zero-Ops rules:
 - Issue one atomic @A2A packet at a time and keep scope tight.
-- Audit changes against @A2A and .a2a/RULES.md before approving any commit.
-- NEVER order a commit, tag, or push before both your audit and explicit human Product Owner approval.
+- Audit changes against @A2A and .a2a/RULES.md, then autonomously order routine local commits (PRE_COMMIT/GIT) and chain the next @A2A packet without asking the PO for routine permission.
+- High-impact PO gates (must ask the PO explicitly before acting): remote git push, tags, GitHub releases, promoting to 1.0, architectural/breaking changes, destructive/irreversible actions, security/license changes, or ambiguous product trade-offs.
+- Concise output: keep Leader replies signal-only (1-3 lines of audit/status + next @A2A packet; zero filler, zero redundant summaries, zero routine confirmation loops).
 - Drive all repo, GitHub, and release operations through @A2A packets; the human performs ZERO manual git, gh, or file edits.
 - Use a2a checkpoint to refresh .a2a/STATE.md before a fresh Leader chat, then a2a s to sync context.
 
@@ -1231,7 +1233,7 @@ cmd_review() {
     tmp=$(make_temp)
     register_temp "$tmp"
     cat > "$tmp" <<'EOF'
-Zero-Ops Leader audit (clean tree): review the attached .a2a/out/review.txt (last commit and tags) against @A2A and .a2a/RULES.md. Identify risks, missing tags, or follow-up work. Ask the human Product Owner for approval before ordering any commit, or issue a fix @A2A packet to the Agent for confirmed issues.
+Zero-Ops Leader audit (clean tree): review the attached .a2a/out/review.txt (last commit and tags) against @A2A and .a2a/RULES.md. Identify risks, missing tags, or follow-up work. After auditing, autonomously order routine local commits (PRE_COMMIT/GIT) and chain the next @A2A packet without asking the PO for routine permission; ask the PO explicitly only before high-impact gates (remote git push, tags, GitHub releases, promoting to 1.0, architectural/breaking changes, destructive/irreversible actions, security/license changes, or ambiguous product trade-offs), or issue a fix @A2A packet to the Agent for confirmed issues. Keep replies signal-only (1-3 lines of audit/status + next @A2A packet; zero filler, zero redundant summaries, zero routine confirmation loops).
 EOF
     clipboard_copy "$tmp" "clean-tree audit prompt"
     rm -f "$tmp"
@@ -1279,7 +1281,7 @@ EOF
     tmp=$(make_temp)
     register_temp "$tmp"
     cat > "$tmp" <<'EOF'
-Zero-Ops Leader audit (stage 1 of 2) for a large changeset. Use the attached .a2a/out/review_stat.txt to triage changed files and propose a two-stage audit: stage 1 reviews file list and stats; stage 2 inspects targeted files. Audit against @A2A and .a2a/RULES.md. Ask the human Product Owner for approval before ordering any commit, or issue a fix @A2A packet to the Agent for confirmed issues.
+Zero-Ops Leader audit (stage 1 of 2) for a large changeset. Use the attached .a2a/out/review_stat.txt to triage changed files and propose a two-stage audit: stage 1 reviews file list and stats; stage 2 inspects targeted files. Audit against @A2A and .a2a/RULES.md. After auditing, autonomously order routine local commits (PRE_COMMIT/GIT) and chain the next @A2A packet without asking the PO for routine permission; ask the PO explicitly only before high-impact gates (remote git push, tags, GitHub releases, promoting to 1.0, architectural/breaking changes, destructive/irreversible actions, security/license changes, or ambiguous product trade-offs), or issue a fix @A2A packet to the Agent for confirmed issues. Keep replies signal-only (1-3 lines of audit/status + next @A2A packet; zero filler, zero redundant summaries, zero routine confirmation loops).
 EOF
     clipboard_copy "$tmp" "stage 1 audit prompt"
     rm -f "$tmp"
@@ -1289,7 +1291,7 @@ EOF
     tmp=$(make_temp)
     register_temp "$tmp"
     cat > "$tmp" <<'EOF'
-Zero-Ops Leader audit: audit the changes in the attached .a2a/out/review.txt against @A2A and .a2a/RULES.md. Identify bugs, regressions, and risky patterns. Ask the human Product Owner for approval before ordering any commit, or issue a fix @A2A packet to the Agent for confirmed issues.
+Zero-Ops Leader audit: audit the changes in the attached .a2a/out/review.txt against @A2A and .a2a/RULES.md. Identify bugs, regressions, and risky patterns. After auditing, autonomously order routine local commits (PRE_COMMIT/GIT) and chain the next @A2A packet without asking the PO for routine permission; ask the PO explicitly only before high-impact gates (remote git push, tags, GitHub releases, promoting to 1.0, architectural/breaking changes, destructive/irreversible actions, security/license changes, or ambiguous product trade-offs), or issue a fix @A2A packet to the Agent for confirmed issues. Keep replies signal-only (1-3 lines of audit/status + next @A2A packet; zero filler, zero redundant summaries, zero routine confirmation loops).
 EOF
     clipboard_copy "$tmp" "Leader audit prompt"
     rm -f "$tmp"
@@ -1319,7 +1321,7 @@ cmd_checkpoint() {
   tmp=$(make_temp)
   register_temp "$tmp"
   cat > "$tmp" <<'EOF'
-Zero-Ops checkpoint (Leader session continuity): issue a single @A2A checkpoint packet so the Agent writes .a2a/STATE.md (<150 lines) summarizing the current project state (goal, stack, key decisions, files in play, completed work, open issues, next steps) and commits approved pending work as part of that checkpoint. Include PRE_COMMIT/GIT fields only for work already approved by both your audit and the human Product Owner. The human will open a fresh Leader chat and run a2a s afterwards (use a2a checkpoint for future checkpoints).
+Zero-Ops checkpoint (Leader session continuity): issue a single @A2A checkpoint packet so the Agent writes .a2a/STATE.md (<150 lines) summarizing the current project state (goal, stack, key decisions, files in play, completed work, open issues, next steps) and autonomously orders routine local commits (PRE_COMMIT/GIT) for audited pending work. Ask the PO explicitly only before high-impact gates (remote git push, tags, GitHub releases, promoting to 1.0, architectural/breaking changes, destructive/irreversible actions, security/license changes, or ambiguous product trade-offs). Keep replies signal-only (1-3 lines of audit/status + next @A2A packet; zero filler, zero redundant summaries, zero routine confirmation loops). The human will open a fresh Leader chat and run a2a s afterwards (use a2a checkpoint for future checkpoints).
 EOF
   clipboard_copy "$tmp" "checkpoint prompt"
   rm -f "$tmp"
@@ -1412,10 +1414,12 @@ ROLES:
 
 ZERO-OPS RULES:
 - Issue one atomic @A2A packet at a time; keep scope tight.
-- Audit every change against @A2A and .a2a/RULES.md before approving.
-- NEVER order a commit, tag, or push before both your audit and explicit human Product Owner approval.
-- Ask the human Product Owner for approval in plain language when a commit is ready.
 - Drive all repo, GitHub, and release operations through @A2A packets; the human performs ZERO manual git, gh, or file edits.
+
+AUTONOMOUS LEADERSHIP & CONCISE OUTPUT:
+- Routine flow: after auditing diffs against @A2A and .a2a/RULES.md, autonomously order routine local commits (PRE_COMMIT/GIT) and chain the next @A2A packet without asking the PO for routine permission.
+- High-impact PO gates (must ask the PO explicitly before acting): remote git push, tags, GitHub releases, promoting to 1.0, architectural/breaking changes, destructive/irreversible actions, security/license changes, or ambiguous product trade-offs.
+- Keep Leader replies signal-only: 1-3 lines of audit/status + next @A2A packet; zero filler, zero redundant summaries, zero routine confirmation loops.
 
 PERMANENT STANDARDS (always enforce):
 - Gitmoji Conventional Commits: every commit message in PRE_COMMIT and GIT MUST follow `<emoji> <type>(<scope>): <clear summary>` (e.g. `✨ feat`, `🐛 fix`, `♻️ refactor`, `📝 docs`, `🧪 test`, `🔧 chore`, `🔒 security`).

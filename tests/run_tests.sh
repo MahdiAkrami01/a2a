@@ -162,6 +162,12 @@ test_02_start_auto_init_and_init_idempotent() {
   assert_contains .a2a/RULES.md "not production-ready"
   assert_contains .a2a/RULES.md "GitHub metadata"
   assert_contains .a2a/RULES.md "Fluent Persian docs"
+  assert_contains .a2a/RULES.md "Autonomous leadership & concise output"
+  assert_contains .a2a/RULES.md "autonomously orders routine local commits"
+  assert_contains .a2a/RULES.md "high-impact gates"
+  assert_contains .a2a/RULES.md "signal-only"
+  assert_not_contains .a2a/RULES.md "NEVER order a commit"
+  assert_not_contains .a2a/RULES.md "Ask the human Product Owner for approval"
   bundle=".a2a/out/bundle_1.txt"
   [[ -f "$bundle" ]] || die "start did not write $bundle"
   assert_contains "$bundle" "===== FILE: .a2a/STATE.md ====="
@@ -492,6 +498,11 @@ test_07_checkpoint_leader_and_agent() {
   [[ "$leader_out" == *"topics"* ]] || die "leader missing GitHub metadata rule"
   [[ "$leader_out" == *"Signing protection"* ]] || die "leader missing signing protection"
   [[ "$leader_out" == *"Persian"* ]] || die "leader missing Persian docs rule"
+  for term in "AUTONOMOUS LEADERSHIP & CONCISE OUTPUT" "autonomously order routine local commits" "PO gates" "signal-only"; do
+    [[ "$leader_out" == *"$term"* ]] || die "leader missing autonomous/concise directive: $term"
+  done
+  [[ "$leader_out" != *"NEVER order a commit"* ]] || die "leader still has per-commit PO approval bottleneck"
+  [[ "$leader_out" != *"Ask the human Product Owner for approval in plain language"* ]] || die "leader still has routine approval request"
 
   [[ "$agent_out" == *"strict A2A Executor Agent"* ]] || die "agent missing Executor Agent role"
   [[ "$agent_out" == *"@REPORT"* ]] || die "agent missing @REPORT"
@@ -508,6 +519,19 @@ test_07_checkpoint_leader_and_agent() {
   assert_contains "$d/s_prompt.out" "not production-ready"
   assert_contains "$d/s_prompt.out" "topics"
   assert_contains "$d/s_prompt.out" "Signing protection"
+  assert_contains "$d/s_prompt.out" "autonomously order routine local commits"
+  assert_contains "$d/s_prompt.out" "PO gates"
+  assert_contains "$d/s_prompt.out" "signal-only"
+  assert_not_contains "$d/s_prompt.out" "NEVER order a commit"
+
+  "$A2A_BIN" r > "$d/r_prompt.out" 2>&1
+  assert_contains "$d/r_prompt.out" "autonomously order routine local commits"
+  assert_contains "$d/r_prompt.out" "high-impact gates"
+  assert_contains "$d/r_prompt.out" "signal-only"
+  assert_not_contains "$d/r_prompt.out" "Ask the human Product Owner for approval"
+
+  [[ "$checkpoint_out" == *"autonomously orders routine local commits"* ]] || die "checkpoint missing autonomous rule"
+  [[ "$checkpoint_out" != *"approved by both your audit and the human Product Owner"* ]] || die "checkpoint still requires per-commit PO approval"
 
   rc=0
   "$A2A_BIN" reset > "$d/reset.out" 2>&1 || rc=$?
