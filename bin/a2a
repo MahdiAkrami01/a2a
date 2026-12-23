@@ -74,6 +74,51 @@ emoji_enabled() {
   esac
 }
 
+spinner_enabled() {
+  [[ -t 1 ]] || return 1
+  [[ "${A2A_PLAIN:-0}" != "1" ]] || return 1
+  [[ "${TERM:-}" != "dumb" ]] || return 1
+  return 0
+}
+
+detect_timer_mode() {
+  local ms
+  ms=$(date +%s%3N 2>/dev/null || true)
+  if [[ "$ms" =~ ^[0-9]+$ ]]; then
+    A2A_TIMER_MS="1"
+  else
+    A2A_TIMER_MS="0"
+  fi
+}
+
+timer_now_tenths() {
+  local ms
+  if [[ "${A2A_TIMER_MS:-}" == "1" ]]; then
+    ms=$(date +%s%3N 2>/dev/null || true)
+    if [[ "$ms" =~ ^[0-9]+$ ]]; then
+      printf '%s\n' "$(( 10#$ms / 100 ))"
+      return 0
+    fi
+    A2A_TIMER_MS="0"
+  fi
+  printf '%s\n' "$(( SECONDS * 10 ))"
+}
+
+fmt_elapsed() {
+  local tenths="${1:-0}"
+  local secs frac
+  if [[ ! "$tenths" =~ ^[0-9]+$ ]]; then
+    tenths=0
+  fi
+  secs=$(( tenths / 10 ))
+  frac=$(( tenths % 10 ))
+  if (( secs >= 60 )); then
+    printf '%dm%02ds' "$(( secs / 60 ))" "$(( secs % 60 ))"
+  else
+    printf '%d.%ds' "$secs" "$frac"
+  fi
+}
+
 setup_ui() {
   UI_RESET=""
   UI_BOLD=""
@@ -246,6 +291,12 @@ enter_repo() {
 
 A2A_TMP_PATHS=()
 A2A_UPDATE_TMP=""
+A2A_STEP_PID=""
+A2A_CURSOR_HIDDEN=0
+A2A_STEP_FILES=()
+A2A_STEP_DETAIL=""
+A2A_STEP_SOFT_FAIL=0
+A2A_TIMER_MS=""
 
 cleanup_temps() {
   local i
@@ -254,10 +305,25 @@ cleanup_temps() {
   done
 }
 
-cleanup_update_tmp() {
+cleanup_update() {
+  local i
+  if [[ -n "${A2A_STEP_PID:-}" ]]; then
+    kill "$A2A_STEP_PID" 2>/dev/null || true
+    wait "$A2A_STEP_PID" 2>/dev/null || true
+    A2A_STEP_PID=""
+  fi
+  if [[ "${A2A_CURSOR_HIDDEN:-0}" == "1" ]]; then
+    printf '\033[?25h'
+    A2A_CURSOR_HIDDEN=0
+  fi
   if [[ -n "${A2A_UPDATE_TMP:-}" ]]; then
     rm -f -- "$A2A_UPDATE_TMP" || true
+    A2A_UPDATE_TMP=""
   fi
+  for (( i = 0; i < ${#A2A_STEP_FILES[@]}; i++ )); do
+    rm -f -- "${A2A_STEP_FILES[$i]}" || true
+  done
+  A2A_STEP_FILES=()
 }
 
 register_temp() {
@@ -445,6 +511,7 @@ should_skip_path() {
   case "$lower" in
     package-lock.json|*/package-lock.json|pnpm-lock.yaml|*/pnpm-lock.yaml|*.lock) return 0 ;;
     *.min.js|*.min.css|*.map) return 0 ;;
+    go.sum|*/go.sum|*.log|*.tsbuildinfo) return 0 ;;
   esac
   if [[ "$base" == *.* ]]; then
     ext="${base##*.}"
@@ -454,6 +521,7 @@ should_skip_path() {
   ext="${ext,,}"
   case "$ext" in
     png|jpg|jpeg|gif|webp|ico|pdf|zip|gz|tgz|bz2|xz|tar|7z|rar) return 0 ;;
+    svg|svgz|bmp|tif|tiff|avif|heic|lockb) return 0 ;;
     mp3|mp4|mov|avi|wav|ogg|webm) return 0 ;;
     woff|woff2|ttf|otf|eot) return 0 ;;
     exe|so|dylib|dll|bin|o|a|class|jar|wasm|pyc|pyo|sqlite|db) return 0 ;;
@@ -677,7 +745,7 @@ write_bundle() {
   shift
   local start_index="$1"
   shift
-  local tmpdir total size f i out chunk idx=0 reserve cap manifest split_prefix
+  local tmpdir total size f i out chunk idx=0 reserve cap manifest split_prefix max_idx width num_str
   mkdir -p .a2a/out
   tmpdir=$(make_temp_dir)
   register_temp "$tmpdir"
@@ -711,14 +779,22 @@ write_bundle() {
     fi
   done
   total="$PACK_PART"
+  max_idx=$((start_index + total - 1))
+  if (( max_idx < 10 )); then
+    width=1
+  else
+    width=${#max_idx}
+  fi
 
   manifest="$tmpdir/manifest"
   write_manifest "$manifest" "$prefix" "$total" "$@"
 
-  out=".a2a/out/${prefix}_${start_index}.txt"
+  printf -v num_str '%0*d' "$width" "$start_index"
+  out=".a2a/out/${prefix}_${num_str}.txt"
   cat "$manifest" "$tmpdir/part_1" > "$out"
   for (( i = 2; i <= total; i++ )); do
-    out=".a2a/out/${prefix}_$((start_index + i - 1)).txt"
+    printf -v num_str '%0*d' "$width" "$((start_index + i - 1))"
+    out=".a2a/out/${prefix}_${num_str}.txt"
     cp "$tmpdir/part_$i" "$out"
   done
   rm -rf "$tmpdir"
@@ -1006,7 +1082,7 @@ cmd_start() {
     done
   fi
 
-  rm -f .a2a/out/bundle_*.txt
+  rm -f .a2a/out/bundle_*.txt .a2a/out/review.txt .a2a/out/review_stat.txt
   if (( ${#files[@]} == 0 )); then
     if (( incremental == 1 )); then
       printf '%s %sa2a: no changed files to bundle%s\n' "$UI_INFO" "$UI_YELLOW" "$UI_RESET"
@@ -1025,10 +1101,21 @@ cmd_start() {
 
   if (( total > 10 )); then
     printf '%s %sa2a: warning: %s bundle parts generated (consider narrowing scope)%s\n' "$UI_WARN" "$ER_YELLOW" "$total" "$ER_RESET" >&2
+    printf '%s %sa2a: narrow scope with: a2a s -- <path>  or raise chunk size: a2a s -s <SIZE> / a2a init -s <SIZE>%s\n' "$UI_TIP" "$ER_YELLOW" "$ER_RESET" >&2
+    printf '%s %sa2a: largest included files:%s\n' "$UI_INFO" "$ER_YELLOW" "$ER_RESET" >&2
+    for f in "${files[@]}"; do
+      printf '%s\t%s\n' "$(file_bytes "$f")" "$f"
+    done | sort -rn | awk -F'\t' 'NR <= 5 { printf "  - %s (%.1f KB)\n", $2, $1 / 1024 }' >&2
   fi
   printf '%s %sa2a: wrote %s part(s) to .a2a/out/bundle_*.txt%s\n' "$UI_PKG" "$UI_GREEN" "$total" "$UI_RESET"
 
-  local tmp repo_name short_ref
+  local tmp repo_name short_ref first_bundle first_width first_num
+  first_width=1
+  if (( total >= 10 )); then
+    first_width=${#total}
+  fi
+  printf -v first_num '%0*d' "$first_width" 1
+  first_bundle=".a2a/out/bundle_${first_num}.txt"
   repo_name=$(basename "$(repo_root)")
   tmp=$(make_temp)
   register_temp "$tmp"
@@ -1038,7 +1125,7 @@ cmd_start() {
 Zero-Ops Leader context sync
 
 Repo: ${repo_name}
-Bundle: .a2a/out/bundle_1.txt (${total} part(s))
+Bundle: ${first_bundle} (${total} part(s))
 Changed since: ${short_ref}
 
 These bundles contain only the files changed since ${short_ref}. Read them first, then continue as the Leader (architect / planner / auditor) and drive all work by issuing @A2A packets to the Agent. Audit changes against @A2A and .a2a/RULES.md. NEVER order a commit before both your audit and explicit human Product Owner approval. Follow the permanent project standards in .a2a/RULES.md (Zero-Ops for git and gh, Gitmoji Conventional Commits, host signing preservation, 0.x pre-1.0 policy, clean GitHub metadata, fluent Persian docs). Use a2a checkpoint to refresh .a2a/STATE.md before a fresh Leader chat, then a2a s to sync context.
@@ -1048,7 +1135,7 @@ EOF
 Zero-Ops Leader bootstrap
 
 Repo: ${repo_name}
-Bundle: .a2a/out/bundle_1.txt (${total} part(s))
+Bundle: ${first_bundle} (${total} part(s))
 Read the bundle first, then drive all work by issuing @A2A packets to the Agent.
 
 Roles:
@@ -1116,6 +1203,7 @@ cmd_review() {
   fi
   enter_repo
   mkdir -p .a2a/out
+  rm -f .a2a/out/bundle_*.txt
   local stat_file=".a2a/out/review_stat.txt"
   local review_file=".a2a/out/review.txt"
   local f size tmp paths lines
@@ -1466,25 +1554,237 @@ format_version() {
   fi
 }
 
+run_step() {
+  local label="$1"
+  local out_file="$2"
+  local err_file="$3"
+  shift 3
+  local rc_file="${out_file}.rc"
+  local rc=0 detail="" start_t cur_t dur line pid
+  local spinner=0 frame_count=0 idx=0 frame
+  local soft_fail="${A2A_STEP_SOFT_FAIL:-0}"
+  local -a frames=()
+  A2A_STEP_SOFT_FAIL=0
+
+  A2A_STEP_FILES+=("$out_file" "$err_file" "$rc_file")
+  rm -f -- "$rc_file"
+  : > "$out_file"
+  : > "$err_file"
+
+  if spinner_enabled; then
+    spinner=1
+  fi
+  if (( spinner == 1 )); then
+    if emoji_enabled; then
+      frames=("⠋" "⠙" "⠹" "⠸" "⠼" "⠴" "⠦" "⠧" "⠇" "⠏")
+    else
+      frames=("|" "/" "-" "\\")
+    fi
+    frame_count=${#frames[@]}
+    printf '\033[?25l'
+    A2A_CURSOR_HIDDEN=1
+  else
+    printf '  .. %s...\n' "$label"
+  fi
+
+  (
+    rc=0
+    "$@" >"$out_file" 2>"$err_file" || rc=$?
+    printf '%s\n' "$rc" > "$rc_file"
+  ) &
+  pid=$!
+  A2A_STEP_PID="$pid"
+
+  [[ -n "${A2A_TIMER_MS:-}" ]] || detect_timer_mode
+  start_t=$(timer_now_tenths)
+  if (( spinner == 1 )); then
+    while [[ ! -s "$rc_file" ]]; do
+      cur_t=$(timer_now_tenths)
+      if (( cur_t < start_t )); then
+        cur_t=$start_t
+      fi
+      dur=$(fmt_elapsed "$(( cur_t - start_t ))")
+      frame="${frames[$(( idx % frame_count ))]}"
+      printf '\r\033[K%s %s... %s' "$frame" "$label" "$dur"
+      idx=$(( idx + 1 ))
+      sleep 0.1
+    done
+  fi
+
+  wait "$pid" 2>/dev/null || true
+  A2A_STEP_PID=""
+
+  rc=$(cat "$rc_file" 2>/dev/null || true)
+  if [[ ! "$rc" =~ ^-?[0-9]+$ ]]; then
+    rc=1
+  fi
+  cur_t=$(timer_now_tenths)
+  if (( cur_t < start_t )); then
+    cur_t=$start_t
+  fi
+  dur=$(fmt_elapsed "$(( cur_t - start_t ))")
+
+  if (( spinner == 1 )); then
+    printf '\r\033[K'
+    if [[ "${A2A_CURSOR_HIDDEN:-0}" == "1" ]]; then
+      printf '\033[?25h'
+      A2A_CURSOR_HIDDEN=0
+    fi
+  fi
+
+  detail="${A2A_STEP_DETAIL:-}"
+  if [[ -z "$detail" && -r "$out_file" ]]; then
+    detail=$(awk 'index($0, "detail=") == 1 { print substr($0, 8); exit }' "$out_file" 2>/dev/null || true)
+  fi
+  A2A_STEP_DETAIL=""
+
+  if (( rc == 0 )); then
+    if [[ -n "$detail" ]]; then
+      printf '%s %s%s%s (%s) [%s]\n' "$UI_OK" "$UI_GREEN" "$label" "$UI_RESET" "$detail" "$dur"
+    else
+      printf '%s %s%s%s [%s]\n' "$UI_OK" "$UI_GREEN" "$label" "$UI_RESET" "$dur"
+    fi
+    return 0
+  fi
+  if (( soft_fail == 1 )); then
+    printf '%s %s%s (not available; falling back to raw) [%s]%s\n' "$UI_WARN" "$UI_YELLOW" "$label" "$dur" "$UI_RESET"
+    return "$rc"
+  fi
+  if [[ -n "$detail" ]]; then
+    printf '%s %s%s%s (%s) [%s]\n' "$UI_BAD" "$UI_RED" "$label" "$UI_RESET" "$detail" "$dur" >&2
+  else
+    printf '%s %s%s%s [%s]\n' "$UI_BAD" "$UI_RED" "$label" "$UI_RESET" "$dur" >&2
+  fi
+  if [[ -s "$err_file" ]]; then
+    while IFS= read -r line || [[ -n "$line" ]]; do
+      printf '    %s\n' "$line" >&2
+    done < "$err_file"
+  fi
+  return "$rc"
+}
+
 download_release_asset() {
   local tag="$1"
-  local sums="$2"
-  local expected actual
+  local dest="$2"
+  if ! curl -fsSL "${A2A_RELEASE_URL}/${A2A_REPO}/releases/download/${tag}/a2a" -o "$dest"; then
+    printf '%s %sa2a: update: failed to download release asset for %s%s\n' "$UI_BAD" "$ER_RED" "$tag" "$ER_RESET" >&2
+    return 1
+  fi
+  return 0
+}
+
+download_raw_binary() {
+  local ref="$1"
+  local dest="$2"
+  if ! curl -fsSL "${A2A_RAW_URL}/${A2A_REPO}/${ref}/bin/a2a" -o "$dest"; then
+    printf '%s %sa2a: update: failed to download bin/a2a from %s%s\n' "$UI_BAD" "$ER_RED" "$ref" "$ER_RESET" >&2
+    return 1
+  fi
+  return 0
+}
+
+update_download_sums() {
+  local ref="$1"
+  if ! curl -fsSL "${A2A_RELEASE_URL}/${A2A_REPO}/releases/download/${ref}/SHA256SUMS"; then
+    printf '%s %sa2a: update: failed to download SHA256SUMS for %s%s\n' "$UI_BAD" "$ER_RED" "$ref" "$ER_RESET" >&2
+    return 1
+  fi
+  return 0
+}
+
+update_download_step() {
+  local use_release="$1"
+  local ref="$2"
+  local dest="$3"
+  local bytes kb
+  if [[ "$use_release" == "1" ]]; then
+    download_release_asset "$ref" "$dest" || return 1
+  else
+    download_raw_binary "$ref" "$dest" || return 1
+  fi
+  bytes=$(file_bytes "$dest")
+  kb=$(awk -v b="$bytes" 'BEGIN { printf "%.1f", b / 1024 }')
+  printf 'detail=%s KB\n' "$kb"
+  return 0
+}
+
+update_verify_step() {
+  local sums_file="$1"
+  local dest="$2"
+  local sums expected actual
+  sums=$(cat "$sums_file")
   expected=$(extract_sha256 "$sums" "a2a")
   if [[ -z "$expected" ]]; then
     printf '%s %sa2a: update: SHA256SUMS has no entry for a2a%s\n' "$UI_BAD" "$ER_RED" "$ER_RESET" >&2
     return 1
   fi
-  if ! curl -fsSL "${A2A_RELEASE_URL}/${A2A_REPO}/releases/download/${tag}/a2a" -o "$A2A_UPDATE_TMP"; then
-    printf '%s %sa2a: update: failed to download release asset for %s%s\n' "$UI_BAD" "$ER_RED" "$tag" "$ER_RESET" >&2
-    return 1
-  fi
-  if ! actual=$(sha256_file "$A2A_UPDATE_TMP"); then
+  if ! actual=$(sha256_file "$dest"); then
     return 1
   fi
   if [[ "${actual,,}" != "${expected,,}" ]]; then
     printf '%s %sa2a: update: checksum mismatch for a2a%s\n' "$UI_BAD" "$ER_RED" "$ER_RESET" >&2
     return 1
+  fi
+  printf 'detail=%s\n' "${actual:0:12}"
+  return 0
+}
+
+update_validate_step() {
+  local dest="$1"
+  validate_a2a_binary "$dest" || return 1
+  printf 'detail=shebang + bash -n\n'
+  return 0
+}
+
+update_install_step() {
+  local tmp="$1"
+  local target="$2"
+  if ! chmod 0755 "$tmp"; then
+    printf '%s %sa2a: update: failed to chmod temp file%s\n' "$UI_BAD" "$ER_RED" "$ER_RESET" >&2
+    return 1
+  fi
+  if ! mv -f -- "$tmp" "$target"; then
+    printf '%s %sa2a: update: failed to replace %s%s\n' "$UI_BAD" "$ER_RED" "$target" "$ER_RESET" >&2
+    return 1
+  fi
+  return 0
+}
+
+resolve_update_target() {
+  local ref_set="$1"
+  local ref="$2"
+  local mode="" target="" download_ref="" fallback=0 version_text=""
+  if (( ref_set == 1 )); then
+    mode="auto"
+    target="$ref"
+    download_ref="$ref"
+  else
+    local tag
+    if tag=$(latest_release_tag); then
+      mode="release"
+      target="$tag"
+      download_ref="$tag"
+    else
+      fallback=1
+      if ! version_text=$(curl -fsSL "${A2A_RAW_URL}/${A2A_REPO}/main/VERSION" 2>/dev/null); then
+        printf '%s %sa2a: update: failed to resolve latest release or main VERSION%s\n' "$UI_BAD" "$ER_RED" "$ER_RESET" >&2
+        return 1
+      fi
+      target=$(printf '%s' "$version_text" | tr -d '[:space:]')
+      if [[ -z "$target" ]]; then
+        printf '%s %sa2a: update: main VERSION is empty%s\n' "$UI_BAD" "$ER_RED" "$ER_RESET" >&2
+        return 1
+      fi
+      download_ref="main"
+      mode="raw"
+    fi
+  fi
+  printf 'mode=%s\n' "$mode"
+  printf 'target_version=%s\n' "$target"
+  printf 'download_ref=%s\n' "$download_ref"
+  printf 'fallback=%s\n' "$fallback"
+  if (( ref_set == 0 )); then
+    printf 'detail=%s\n' "$target"
   fi
   return 0
 }
@@ -1539,32 +1839,49 @@ cmd_update() {
     return 1
   fi
 
+  A2A_UPDATE_TMP=""
+  A2A_STEP_PID=""
+  A2A_CURSOR_HIDDEN=0
+  A2A_STEP_FILES=()
+  A2A_STEP_DETAIL=""
+  trap cleanup_update EXIT
+  trap 'cleanup_update; exit 130' INT
+  trap 'cleanup_update; exit 143' TERM
+
   local current_version="$A2A_VERSION"
   local target_version=""
-  local latest_tag=""
-  local mode="raw"
+  local mode=""
   local download_ref="main"
-  local version_text
+  local fallback=0
+  local check_label="Checking latest release"
   if (( ref_set == 1 )); then
-    target_version="$ref"
-    download_ref="$ref"
-    mode="auto"
-  elif latest_tag=$(latest_release_tag); then
-    target_version="$latest_tag"
-    download_ref="$latest_tag"
-    mode="release"
-  else
-    if ! version_text=$(curl -fsSL "${A2A_RAW_URL}/${A2A_REPO}/main/VERSION" 2>/dev/null); then
-      printf '%s %sa2a: update: failed to resolve latest release or main VERSION%s\n' "$UI_BAD" "$ER_RED" "$ER_RESET" >&2
-      return 1
-    fi
-    target_version=$(printf '%s' "$version_text" | tr -d '[:space:]')
-    if [[ -z "$target_version" ]]; then
-      printf '%s %sa2a: update: main VERSION is empty%s\n' "$UI_BAD" "$ER_RED" "$ER_RESET" >&2
-      return 1
-    fi
-    download_ref="main"
-    mode="raw"
+    check_label="Checking ref $ref"
+  fi
+
+  if (( check == 0 )); then
+    printf '%s %s%sa2a update%s  %s -> %s%s%s\n\n' \
+      "$UI_UPDATE" "$UI_BOLD" "$UI_CYAN" "$UI_RESET" \
+      "$current_version" "$UI_BOLD" "$A2A_REPO" "$UI_RESET"
+  fi
+
+  local chk_out chk_err k v
+  chk_out=$(make_temp)
+  chk_err=$(make_temp)
+  if ! run_step "$check_label" "$chk_out" "$chk_err" resolve_update_target "$ref_set" "$ref"; then
+    return 1
+  fi
+
+  while IFS='=' read -r k v || [[ -n "$k" ]]; do
+    case "$k" in
+      mode) mode="$v" ;;
+      target_version) target_version="$v" ;;
+      download_ref) download_ref="$v" ;;
+      fallback) fallback="$v" ;;
+    esac
+  done < "$chk_out"
+
+  if [[ "$fallback" == "1" ]]; then
+    printf '%s %sa2a: update: no release found; checking main VERSION%s\n' "$UI_WARN" "$UI_YELLOW" "$UI_RESET"
   fi
 
   local current_norm="${current_version#v}"
@@ -1591,53 +1908,69 @@ cmd_update() {
   local target_path target_dir
   target_path=$(resolve_self_path)
   target_dir=$(dirname "$target_path")
-  A2A_UPDATE_TMP=""
-  trap cleanup_update_tmp EXIT
   if ! A2A_UPDATE_TMP=$(mktemp "$target_dir/.a2a-update.XXXXXX"); then
     printf '%s %sa2a: update: cannot create temp file in %s%s\n' "$UI_BAD" "$ER_RED" "$target_dir" "$ER_RESET" >&2
     return 1
   fi
 
-  local sums
+  local sums_out="" sums_err="" sums_ok=0 use_release=0
+  if [[ "$mode" == "release" || "$mode" == "auto" ]]; then
+    sums_out=$(make_temp)
+    sums_err=$(make_temp)
+    if [[ "$mode" == "auto" ]]; then
+      A2A_STEP_SOFT_FAIL=1
+    fi
+    if run_step "Downloading SHA256SUMS" "$sums_out" "$sums_err" update_download_sums "$download_ref"; then
+      sums_ok=1
+    elif [[ "$mode" == "release" ]]; then
+      return 1
+    fi
+  fi
   if [[ "$mode" == "release" ]]; then
-    if ! sums=$(curl -fsSL "${A2A_RELEASE_URL}/${A2A_REPO}/releases/download/${download_ref}/SHA256SUMS" 2>/dev/null); then
-      printf '%s %sa2a: update: failed to download SHA256SUMS for %s%s\n' "$UI_BAD" "$ER_RED" "$download_ref" "$ER_RESET" >&2
-      return 1
-    fi
-    if ! download_release_asset "$download_ref" "$sums"; then
-      return 1
-    fi
-  elif [[ "$mode" == "auto" ]]; then
-    if sums=$(curl -fsSL "${A2A_RELEASE_URL}/${A2A_REPO}/releases/download/${download_ref}/SHA256SUMS" 2>/dev/null); then
-      if ! download_release_asset "$download_ref" "$sums"; then
-        return 1
-      fi
-    else
-      if ! curl -fsSL "${A2A_RAW_URL}/${A2A_REPO}/${download_ref}/bin/a2a" -o "$A2A_UPDATE_TMP"; then
-        printf '%s %sa2a: update: failed to download bin/a2a from %s%s\n' "$UI_BAD" "$ER_RED" "$download_ref" "$ER_RESET" >&2
-        return 1
-      fi
-    fi
-  else
-    if ! curl -fsSL "${A2A_RAW_URL}/${A2A_REPO}/main/bin/a2a" -o "$A2A_UPDATE_TMP"; then
-      printf '%s %sa2a: update: failed to download bin/a2a from main%s\n' "$UI_BAD" "$ER_RED" "$ER_RESET" >&2
+    use_release=1
+  elif [[ "$mode" == "auto" && "$sums_ok" == "1" ]]; then
+    use_release=1
+  fi
+  if [[ "$use_release" != "1" ]]; then
+    printf '%s %sa2a: update: checksum verification unavailable; only shebang + syntax checks will run%s\n' "$UI_WARN" "$UI_YELLOW" "$UI_RESET"
+  fi
+
+  local dl_out dl_err
+  dl_out=$(make_temp)
+  dl_err=$(make_temp)
+  if ! run_step "Downloading a2a" "$dl_out" "$dl_err" update_download_step "$use_release" "$download_ref" "$A2A_UPDATE_TMP"; then
+    return 1
+  fi
+
+  if [[ "$use_release" == "1" ]]; then
+    local ver_out ver_err
+    ver_out=$(make_temp)
+    ver_err=$(make_temp)
+    if ! run_step "Verifying SHA-256 checksum" "$ver_out" "$ver_err" update_verify_step "$sums_out" "$A2A_UPDATE_TMP"; then
       return 1
     fi
   fi
 
-  if ! validate_a2a_binary "$A2A_UPDATE_TMP"; then
+  local val_out val_err
+  val_out=$(make_temp)
+  val_err=$(make_temp)
+  if ! run_step "Validating script integrity" "$val_out" "$val_err" update_validate_step "$A2A_UPDATE_TMP"; then
     return 1
   fi
-  if ! chmod 0755 "$A2A_UPDATE_TMP"; then
-    printf '%s %sa2a: update: failed to chmod temp file%s\n' "$UI_BAD" "$ER_RED" "$ER_RESET" >&2
-    return 1
-  fi
-  if ! mv -f -- "$A2A_UPDATE_TMP" "$target_path"; then
-    printf '%s %sa2a: update: failed to replace %s%s\n' "$UI_BAD" "$ER_RED" "$target_path" "$ER_RESET" >&2
+
+  local inst_out inst_err
+  inst_out=$(make_temp)
+  inst_err=$(make_temp)
+  if ! run_step "Installing to $target_path" "$inst_out" "$inst_err" update_install_step "$A2A_UPDATE_TMP" "$target_path"; then
     return 1
   fi
   A2A_UPDATE_TMP=""
+
   printf '%s %sa2a: updated to %s (%s)%s\n' "$UI_PKG" "$UI_GREEN" "$target_version" "$target_path" "$UI_RESET"
+  printf '%s %s%s -> %s%s\n' "$UI_INFO" "$UI_BOLD" "$current_version" "$target_version" "$UI_RESET"
+  if [[ "$use_release" == "1" ]]; then
+    printf '%s %sRelease notes: %s/%s/releases/tag/%s%s\n' "$UI_INFO" "$UI_CYAN" "$A2A_RELEASE_URL" "$A2A_REPO" "$download_ref" "$UI_RESET"
+  fi
   return 0
 }
 

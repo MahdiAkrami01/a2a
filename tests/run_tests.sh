@@ -1052,6 +1052,236 @@ EOF
   assert_contains "$clip_out" "Zero-Ops checkpoint"
 }
 
+test_15_clean_out_padding_and_skips() {
+  local d p i f all
+  d=$(mktemp -d "$WORK/t15.XXXXXX")
+
+  # 1. review clears stale bundle artifacts on dirty and clean trees.
+  p="$d/review_proj"
+  mkdir -p "$p"
+  cd "$p" || exit 1
+  "$A2A_BIN" init -y > "$d/init_review.out" 2>&1
+  printf 'BASE_TRACKED\n' > tracked.txt
+  git add -A
+  git commit -q -m "base"
+  printf 'DIRTY_TRACKED\n' >> tracked.txt
+  mkdir -p .a2a/out
+  printf 'stale\n' > .a2a/out/bundle_1.txt
+  printf 'stale\n' > .a2a/out/bundle_2.txt
+  "$A2A_BIN" r > "$d/r_dirty.out" 2>&1
+  [[ ! -e .a2a/out/bundle_1.txt ]] || die "review dirty did not remove stale bundle_1.txt"
+  [[ ! -e .a2a/out/bundle_2.txt ]] || die "review dirty did not remove stale bundle_2.txt"
+  git checkout -q -- tracked.txt
+  printf 'stale\n' > .a2a/out/bundle_1.txt
+  printf 'stale\n' > .a2a/out/bundle_2.txt
+  "$A2A_BIN" r > "$d/r_clean.out" 2>&1
+  [[ ! -e .a2a/out/bundle_1.txt ]] || die "review clean did not remove stale bundle_1.txt"
+  [[ ! -e .a2a/out/bundle_2.txt ]] || die "review clean did not remove stale bundle_2.txt"
+  [[ -f .a2a/out/review.txt ]] || die "review clean did not write review.txt"
+
+  # 2 & 3. start clears stale review artifacts and skips bulky assets.
+  p="$d/bundle_proj"
+  mkdir -p "$p/src"
+  cd "$p" || exit 1
+  "$A2A_BIN" init -y > "$d/init_bundle.out" 2>&1
+  printf 'CODE_CONTENT\n' > src/code.txt
+  printf 'SVG_SECRET\n' > src/logo.svg
+  printf 'LOG_SECRET\n' > debug.log
+  printf 'GOSUM_SECRET\n' > go.sum
+  mkdir -p .a2a/out
+  printf 'stale\n' > .a2a/out/review.txt
+  printf 'stale\n' > .a2a/out/review_stat.txt
+  "$A2A_BIN" s < /dev/null > "$d/s_clean.out" 2>&1
+  [[ ! -e .a2a/out/review.txt ]] || die "start did not remove stale review.txt"
+  [[ ! -e .a2a/out/review_stat.txt ]] || die "start did not remove stale review_stat.txt"
+  [[ -f .a2a/out/bundle_1.txt ]] || die "start did not write bundle_1.txt"
+  all="$d/bundle_all.txt"
+  cat .a2a/out/bundle_*.txt > "$all"
+  assert_contains "$all" "CODE_CONTENT"
+  assert_not_contains "$all" "SVG_SECRET"
+  assert_not_contains "$all" "LOG_SECRET"
+  assert_not_contains "$all" "GOSUM_SECRET"
+  assert_not_contains "$all" "logo.svg"
+  assert_not_contains "$all" "debug.log"
+  assert_not_contains "$all" "go.sum"
+
+  # 4. > 10 parts -> zero-padded numbering, prompt path, largest-files hint.
+  p="$d/big_proj"
+  mkdir -p "$p/src"
+  cd "$p" || exit 1
+  "$A2A_BIN" init -y > "$d/init_big.out" 2>&1
+  for i in 01 02 03 04 05 06 07 08 09 10 11; do
+    f="src/file${i}.txt"
+    printf 'MARKER_%s\n' "$i" > "$f"
+    head -c 880 /dev/zero | tr '\0' 'x' >> "$f"
+  done
+  f="src/zz_largest.txt"
+  printf 'ZZ_LARGEST_MARKER\n' > "$f"
+  head -c 1000 /dev/zero | tr '\0' 'y' >> "$f"
+  "$A2A_BIN" --no-clip s -s 1KB < /dev/null > "$d/big.out" 2> "$d/big.err"
+  [[ -f .a2a/out/bundle_01.txt ]] || die "expected bundle_01.txt for >9 parts"
+  [[ -f .a2a/out/bundle_10.txt ]] || die "expected bundle_10.txt for >9 parts"
+  [[ ! -e .a2a/out/bundle_1.txt ]] || die "unpadded bundle_1.txt should not exist"
+  assert_contains "$d/big.out" "Bundle: .a2a/out/bundle_01.txt"
+  assert_contains "$d/big.err" "largest included files:"
+  assert_contains "$d/big.err" "zz_largest.txt"
+
+  # 5. < 10 parts keeps single-digit naming.
+  p="$d/small_proj"
+  mkdir -p "$p/src"
+  cd "$p" || exit 1
+  "$A2A_BIN" init -y > "$d/init_small.out" 2>&1
+  printf 'SMALL_CONTENT\n' > src/small.txt
+  "$A2A_BIN" s -s 50KB < /dev/null > "$d/small.out" 2>&1
+  [[ -f .a2a/out/bundle_1.txt ]] || die "expected bundle_1.txt for <10 parts"
+  [[ ! -e .a2a/out/bundle_01.txt ]] || die "padded bundle_01.txt should not exist for <10 parts"
+
+  # 6. >= 100 parts uses 3-digit numbering.
+  p="$d/hundred_proj"
+  mkdir -p "$p/src"
+  cd "$p" || exit 1
+  "$A2A_BIN" init -y > "$d/init_hundred.out" 2>&1
+  for (( i = 1; i <= 102; i++ )); do
+    f=$(printf 'src/file_%03d.txt' "$i")
+    printf 'HUNDRED_MARKER_%03d\n' "$i" > "$f"
+    head -c 100 /dev/zero | tr '\0' 'z' >> "$f"
+  done
+  "$A2A_BIN" --no-clip s -s 200B < /dev/null > "$d/hundred.out" 2>&1
+  [[ -f .a2a/out/bundle_001.txt ]] || die "expected bundle_001.txt for >=100 parts"
+  [[ ! -e .a2a/out/bundle_01.txt ]] || die "padded bundle_01.txt should not exist for >=100 parts"
+  assert_contains "$d/hundred.out" "Bundle: .a2a/out/bundle_001.txt"
+}
+
+test_16_update_progress_ux() {
+  local d root rel base tmpbin upbin before rc
+  local server_pid i hash short_hash ready
+  local rawbin timerbin timerstub timer_count timer_lines
+  d=$(mktemp -d "$WORK/t16.XXXXXX")
+  root="$d/server"
+  rel="$root/test/a2a/releases/download/v9.9.9"
+  mkdir -p "$rel" "$root/repos/test/a2a/releases"
+  printf '{"tag_name":"v9.9.9"}\n' > "$root/repos/test/a2a/releases/latest"
+
+  write_release_binary "$rel/a2a" "9.9.9"
+  hash=$(sha256sum "$rel/a2a" | awk '{print $1}')
+  short_hash="${hash:0:12}"
+  printf '%s  a2a\n' "$hash" > "$rel/SHA256SUMS"
+
+  port=$(pick_port)
+  ( cd "$root" || exit 1
+    exec python3 -m http.server "$port" --bind 127.0.0.1 > "$d/server.log" 2>&1
+  ) &
+  server_pid=$!
+  printf '%s\n' "$server_pid" >> "$WORK/server.pids"
+  MOCK_SERVER_PID="$server_pid"
+  trap cleanup_mock EXIT
+
+  base="http://127.0.0.1:${port}"
+  ready=0
+  for (( i = 0; i < 50; i++ )); do
+    if curl -fsS "$base/repos/test/a2a/releases/latest" > /dev/null 2>&1; then
+      ready=1
+      break
+    fi
+    sleep 0.1
+  done
+  assert_eq "$ready" "1" "mock http server readiness (ux)"
+
+  export A2A_REPO="test/a2a"
+  export A2A_API_URL="$base"
+  export A2A_RELEASE_URL="$base"
+  export A2A_RAW_URL="$base/raw"
+
+  upbin="$d/upgrade"
+  mkdir -p "$upbin"
+  cp "$A2A_BIN" "$upbin/a2a"
+  chmod 0755 "$upbin/a2a"
+
+  A2A_PLAIN=1 "$upbin/a2a" update > "$d/ux.out" 2>&1
+  assert_eq "$("$upbin/a2a" --version)" "a2a 9.9.9 (deadbee, 2026-01-02)" "ux upgraded version"
+  assert_contains "$d/ux.out" "Checking"
+  assert_contains "$d/ux.out" "Downloading"
+  assert_contains "$d/ux.out" "Verifying"
+  assert_contains "$d/ux.out" "Validating"
+  assert_contains "$d/ux.out" "Installing"
+  assert_contains "$d/ux.out" " KB"
+  assert_contains "$d/ux.out" "$short_hash"
+  assert_contains "$d/ux.out" "${base}/test/a2a/releases/tag/v9.9.9"
+  if grep -qF -- $'\033[?25l' "$d/ux.out"; then
+    die "update plain output emitted cursor-hide escape"
+  fi
+  if grep -qF -- $'\r' "$d/ux.out"; then
+    die "update plain output emitted carriage return"
+  fi
+
+  printf '0000000000000000000000000000000000000000000000000000000000000000  a2a\n' > "$rel/SHA256SUMS"
+  tmpbin="$d/mismatch"
+  mkdir -p "$tmpbin"
+  cp "$A2A_BIN" "$tmpbin/a2a"
+  chmod 0755 "$tmpbin/a2a"
+  before=$(sha256sum "$tmpbin/a2a" | awk '{print $1}')
+  rc=0
+  A2A_PLAIN=1 "$tmpbin/a2a" update > "$d/mismatch.out" 2>&1 || rc=$?
+  (( rc != 0 )) || die "ux update succeeded despite checksum mismatch"
+  assert_contains "$d/mismatch.out" "[!!]"
+  assert_contains "$d/mismatch.out" "checksum mismatch"
+  assert_eq "$(sha256sum "$tmpbin/a2a" | awk '{print $1}')" "$before" "ux binary after mismatch"
+  assert_eq "$("$tmpbin/a2a" --version)" "a2a ${CURRENT_VERSION} (dev)" "ux mismatch version"
+
+  mkdir -p "$root/raw/test/a2a/dev-branch/bin"
+  write_release_binary "$root/raw/test/a2a/dev-branch/bin/a2a" "9.9.9"
+  rm -f "$root/test/a2a/releases/download/dev-branch/SHA256SUMS"
+  rawbin="$d/rawupgrade"
+  mkdir -p "$rawbin"
+  cp "$A2A_BIN" "$rawbin/a2a"
+  chmod 0755 "$rawbin/a2a"
+  rc=0
+  A2A_PLAIN=1 "$rawbin/a2a" update --ref dev-branch > "$d/raw.out" 2>&1 || rc=$?
+  assert_eq "$rc" "0" "raw fallback update exit"
+  assert_not_contains "$d/raw.out" "[!!]"
+  assert_contains "$d/raw.out" "falling back to raw"
+  assert_contains "$d/raw.out" "checksum verification unavailable"
+  assert_eq "$("$rawbin/a2a" --version)" "a2a 9.9.9 (deadbee, 2026-01-02)" "raw fallback upgraded version"
+
+  hash=$(sha256sum "$rel/a2a" | awk '{print $1}')
+  printf '%s  a2a\n' "$hash" > "$rel/SHA256SUMS"
+  timerbin="$d/timer"
+  timerstub="$d/timerbin"
+  mkdir -p "$timerbin" "$timerstub"
+  cp "$A2A_BIN" "$timerbin/a2a"
+  chmod 0755 "$timerbin/a2a"
+  cat > "$timerstub/date" <<'EOF'
+#!/usr/bin/env bash
+if [[ "${1:-}" == "+%s%3N" ]]; then
+  printf 'probe\n' >> "$TIMER_COUNT_FILE"
+  printf '100%%3N\n'
+  exit 0
+fi
+command -p date "$@"
+EOF
+  chmod 0755 "$timerstub/date"
+  timer_count="$d/timer_count"
+  : > "$timer_count"
+  A2A_PLAIN=1 TIMER_COUNT_FILE="$timer_count" PATH="$timerstub:$PATH" \
+    "$timerbin/a2a" update > "$d/timer.out" 2>&1
+  timer_lines=$(wc -l < "$timer_count" | tr -d ' ')
+  assert_eq "$timer_lines" "1" "timer probe cache line count"
+  assert_eq "$("$timerbin/a2a" --version)" "a2a 9.9.9 (deadbee, 2026-01-02)" "timer update version"
+
+  rm -f "$rel/a2a"
+  tmpbin="$d/faildl"
+  mkdir -p "$tmpbin"
+  cp "$A2A_BIN" "$tmpbin/a2a"
+  chmod 0755 "$tmpbin/a2a"
+  before=$(sha256sum "$tmpbin/a2a" | awk '{print $1}')
+  rc=0
+  A2A_PLAIN=1 "$tmpbin/a2a" update > "$d/faildl.out" 2>&1 || rc=$?
+  (( rc != 0 )) || die "ux update succeeded despite failed asset download"
+  assert_contains "$d/faildl.out" "[!!]"
+  assert_contains "$d/faildl.out" "failed to download"
+  assert_eq "$(sha256sum "$tmpbin/a2a" | awk '{print $1}')" "$before" "ux binary after failed download"
+}
+
 FAILED=0
 
 run_test() {
@@ -1085,6 +1315,8 @@ run_test "11 size errors and help color" test_11_size_errors_and_help_color
 run_test "12 short aliases" test_12_short_aliases
 run_test "13 dedicated help and strict argument validation" test_13_help_and_strict_args
 run_test "14 clipboard feedback" test_14_clipboard_feedback
+run_test "15 clean out, padding, and skips" test_15_clean_out_padding_and_skips
+run_test "16 update progress UX" test_16_update_progress_ux
 
 if (( FAILED > 0 )); then
   printf '%d test(s) failed\n' "$FAILED" >&2
