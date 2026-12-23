@@ -1,0 +1,1044 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
+set -euo pipefail
+
+export A2A_NO_CLIP=1
+unset A2A_SIZE A2A_PLAIN A2A_PART_LIMIT || true
+export GIT_AUTHOR_NAME="${GIT_AUTHOR_NAME:-A2A Test}"
+export GIT_AUTHOR_EMAIL="${GIT_AUTHOR_EMAIL:-a2a@example.invalid}"
+export GIT_COMMITTER_NAME="${GIT_COMMITTER_NAME:-A2A Test}"
+export GIT_COMMITTER_EMAIL="${GIT_COMMITTER_EMAIL:-a2a@example.invalid}"
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+A2A_BIN="$REPO_ROOT/bin/a2a"
+INSTALL_SH="$REPO_ROOT/install.sh"
+VERSION_FILE="$REPO_ROOT/VERSION"
+CURRENT_VERSION="$(tr -d '[:space:]' < "$VERSION_FILE")"
+
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/a2a-tests.XXXXXX")"
+export HOME="$WORK/home"
+mkdir -p "$HOME"
+
+MOCK_SERVER_PID=""
+
+cleanup_mock() {
+  if [[ -n "${MOCK_SERVER_PID:-}" ]]; then
+    kill "$MOCK_SERVER_PID" 2>/dev/null || true
+    wait "$MOCK_SERVER_PID" 2>/dev/null || true
+    MOCK_SERVER_PID=""
+  fi
+}
+
+cleanup() {
+  local rc
+  local pid
+  rc=$?
+  if [[ -f "$WORK/server.pids" ]]; then
+    while IFS= read -r pid; do
+      [[ -n "$pid" ]] || continue
+      kill "$pid" 2>/dev/null || true
+      wait "$pid" 2>/dev/null || true
+    done < "$WORK/server.pids"
+  fi
+  rm -rf "$WORK"
+  exit "$rc"
+}
+trap cleanup EXIT
+
+die() {
+  printf '  ASSERT FAILED: %s\n' "$*" >&2
+  exit 1
+}
+
+assert_eq() {
+  local actual="$1"
+  local expected="$2"
+  local label="${3:-value}"
+  [[ "$actual" == "$expected" ]] || die "$label: expected [$expected], got [$actual]"
+}
+
+assert_contains() {
+  local file="$1"
+  local needle="$2"
+  grep -qF -- "$needle" "$file" || die "expected $file to contain: $needle"
+}
+
+assert_not_contains() {
+  local file="$1"
+  local needle="$2"
+  if grep -qF -- "$needle" "$file"; then
+    die "expected $file to NOT contain: $needle"
+  fi
+}
+
+assert_line_present() {
+  local file="$1"
+  local line="$2"
+  grep -qxF -- "$line" "$file" || die "expected line in $file: $line"
+}
+
+assert_line_absent() {
+  local file="$1"
+  local line="$2"
+  if grep -qxF -- "$line" "$file"; then
+    die "expected line absent from $file: $line"
+  fi
+}
+
+pick_port() {
+  python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()'
+}
+
+write_release_binary() {
+  local dest="$1"
+  local version="$2"
+  sed \
+    -e "s/^A2A_VERSION=\"[^\"]*\"$/A2A_VERSION=\"${version}\"/" \
+    -e 's/^A2A_COMMIT="[^"]*"$/A2A_COMMIT="deadbee"/' \
+    -e 's/^A2A_BUILD_DATE="[^"]*"$/A2A_BUILD_DATE="2026-01-02"/' \
+    "$A2A_BIN" > "$dest"
+  chmod 0755 "$dest"
+  grep -qxF "A2A_VERSION=\"${version}\"" "$dest" || die "failed to set version in $dest"
+  grep -qxF 'A2A_COMMIT="deadbee"' "$dest" || die "failed to stamp commit in $dest"
+  grep -qxF 'A2A_BUILD_DATE="2026-01-02"' "$dest" || die "failed to stamp build date in $dest"
+}
+
+test_01_version_and_check() {
+  local d v1 v2 v3 vcolor esc re tmpd unstamped
+  d=$(mktemp -d "$WORK/t01.XXXXXX")
+  v1=$("$A2A_BIN" version)
+  v2=$("$A2A_BIN" --version)
+  v3=$("$A2A_BIN" -v)
+  assert_eq "$v1" "$v2" "version vs --version"
+  assert_eq "$v1" "$v3" "version vs -v"
+  re="^a2a ${CURRENT_VERSION} \\([0-9a-f]+(-dirty)?, [0-9]{4}-[0-9]{2}-[0-9]{2}\\)\$"
+  if [[ ! "$v1" =~ $re ]]; then
+    die "version output does not match metadata pattern: $v1"
+  fi
+  esc=$'\033'
+  if [[ "$v1" == *"$esc"* ]]; then
+    die "version output contains ANSI escapes"
+  fi
+  vcolor=$(A2A_COLOR=always "$A2A_BIN" --version)
+  assert_eq "$vcolor" "$v1" "A2A_COLOR=always --version"
+  if [[ "$vcolor" == *"$esc"* ]]; then
+    die "A2A_COLOR=always --version emitted ANSI escapes"
+  fi
+
+  tmpd="$d/unstamped"
+  mkdir -p "$tmpd"
+  cp "$A2A_BIN" "$tmpd/a2a"
+  chmod 0755 "$tmpd/a2a"
+  unstamped=$( cd "$tmpd" && "$tmpd/a2a" --version )
+  assert_eq "$unstamped" "a2a ${CURRENT_VERSION} (dev)" "unstamped version"
+
+  "$A2A_BIN" check > "$d/check.out" 2>&1
+  assert_contains "$d/check.out" "a2a check"
+  assert_contains "$d/check.out" "MAX_SIZE: 250KB (256000 bytes, source: default)"
+}
+
+test_02_start_auto_init_and_init_idempotent() {
+  local d p bundle gi_before rules_before state_before count
+  d=$(mktemp -d "$WORK/t02.XXXXXX")
+  p="$d/project"
+  mkdir -p "$p"
+  cd "$p" || exit 1
+
+  "$A2A_BIN" start > "$d/start.out" 2>&1
+
+  [[ -d .git ]] || die "start did not initialize git"
+  [[ -f .gitignore ]] || die "start did not create .gitignore"
+  assert_line_present .gitignore ".a2a/out/"
+  [[ -f .a2a/RULES.md ]] || die "start did not create .a2a/RULES.md"
+  [[ -f .a2a/STATE.md ]] || die "start did not create .a2a/STATE.md"
+  assert_contains .a2a/STATE.md "a2a checkpoint"
+  assert_contains .a2a/RULES.md "## Permanent Project Standards & Red Lines"
+  assert_contains .a2a/RULES.md "Zero-Ops"
+  assert_contains .a2a/RULES.md "Gitmoji Conventional Commits"
+  assert_contains .a2a/RULES.md "No host git/gh config tampering or signing bypass"
+  assert_contains .a2a/RULES.md "SemVer 0.x discipline"
+  assert_contains .a2a/RULES.md "0.1.0"
+  assert_contains .a2a/RULES.md "not production-ready"
+  assert_contains .a2a/RULES.md "GitHub metadata"
+  assert_contains .a2a/RULES.md "Fluent Persian docs"
+  bundle=".a2a/out/bundle_1.txt"
+  [[ -f "$bundle" ]] || die "start did not write $bundle"
+  assert_contains "$bundle" "===== FILE: .a2a/STATE.md ====="
+  assert_contains "$bundle" "===== FILE: .a2a/RULES.md ====="
+
+  printf '\n- custom edit\n' >> .a2a/RULES.md
+  printf 'my-extra-line\n' >> .gitignore
+  gi_before=$(cat .gitignore)
+  rules_before=$(cat .a2a/RULES.md)
+  state_before=$(cat .a2a/STATE.md)
+
+  "$A2A_BIN" init > "$d/init1.out" 2>&1
+  "$A2A_BIN" init > "$d/init2.out" 2>&1
+
+  assert_eq "$(cat .gitignore)" "$gi_before" ".gitignore after re-init"
+  assert_eq "$(cat .a2a/RULES.md)" "$rules_before" "RULES.md after re-init"
+  assert_eq "$(cat .a2a/STATE.md)" "$state_before" "STATE.md after re-init"
+  count=$(grep -cxF -- ".a2a/out/" .gitignore)
+  assert_eq "$count" "1" "duplicate .a2a/out/ lines"
+  assert_line_present .gitignore "my-extra-line"
+  assert_contains .a2a/RULES.md "custom edit"
+}
+
+test_03_stack_detection() {
+  local d p
+  d=$(mktemp -d "$WORK/t03.XXXXXX")
+
+  p="$d/rust"
+  mkdir -p "$p"
+  printf '[package]\nname = "demo"\nversion = "0.1.0"\n' > "$p/Cargo.toml"
+  ( cd "$p" || exit 1; "$A2A_BIN" init > "$d/rust.out" 2>&1 )
+  assert_contains "$p/.a2a/STATE.md" "- Stack: rust"
+  assert_contains "$d/rust.out" "stack=rust"
+
+  p="$d/wordpress"
+  mkdir -p "$p"
+  printf '<?php\n/* Plugin Name: Demo Plugin */\n' > "$p/demo.php"
+  ( cd "$p" || exit 1; "$A2A_BIN" init > "$d/wp.out" 2>&1 )
+  assert_contains "$p/.a2a/STATE.md" "- Stack: wordpress"
+  assert_contains "$d/wp.out" "stack=wordpress"
+
+  p="$d/php"
+  mkdir -p "$p"
+  printf '{}\n' > "$p/composer.json"
+  ( cd "$p" || exit 1; "$A2A_BIN" init > "$d/php.out" 2>&1 )
+  assert_contains "$p/.a2a/STATE.md" "- Stack: php"
+  assert_contains "$d/php.out" "stack=php"
+}
+
+test_04_start_exclusions_and_order() {
+  local d p bundle manifest first second
+  d=$(mktemp -d "$WORK/t04a.XXXXXX")
+  p="$d/project"
+  mkdir -p "$p/src" "$p/web" "$p/vendor/lib"
+  cd "$p" || exit 1
+
+  printf 'APP_SOURCE_CONTENT\n' > src/app.txt
+  printf 'EXAMPLE_ENV_VALUE\n' > .env.example
+  printf 'SECRET_ENV_VALUE\n' > .env
+  printf 'PACKAGE_LOCK_SECRET\n' > web/package-lock.json
+  printf 'CARGO_LOCK_SECRET\n' > Cargo.lock
+  printf 'VENDOR_SECRET\n' > vendor/lib/code.php
+  printf 'PNG_BINARY_SECRET\n' > logo.png
+  printf 'BINARY_SECRET\n' > data.bin
+  printf 'RAW\0BINARY_NUL_SECRET\n' > raw.dat
+
+  "$A2A_BIN" init > "$d/init.out" 2>&1
+  mkdir -p .a2a/out
+  printf 'A2A_OUT_SECRET\n' > .a2a/out/leak.txt
+  git add -f .a2a/out/leak.txt
+
+  "$A2A_BIN" start > "$d/start.out" 2>&1
+
+  bundle=".a2a/out/bundle_1.txt"
+  [[ -f "$bundle" ]] || die "bundle not created"
+  manifest="$d/manifest.txt"
+  awk '
+    /^===== MANIFEST =====$/ { in_manifest = 1; next }
+    /^====================$/ { in_manifest = 0; next }
+    in_manifest { print }
+  ' "$bundle" > "$manifest"
+
+  first=$(sed -n '1p' "$manifest")
+  second=$(sed -n '2p' "$manifest")
+  assert_eq "$first" ".a2a/STATE.md" "first manifest entry"
+  assert_eq "$second" ".a2a/RULES.md" "second manifest entry"
+
+  assert_contains "$bundle" "APP_SOURCE_CONTENT"
+  assert_contains "$bundle" "EXAMPLE_ENV_VALUE"
+  assert_line_present "$manifest" "src/app.txt"
+  assert_line_present "$manifest" ".env.example"
+  assert_line_absent "$manifest" "web/package-lock.json"
+  assert_line_absent "$manifest" "Cargo.lock"
+  assert_line_absent "$manifest" ".env"
+  assert_line_absent "$manifest" "vendor/lib/code.php"
+  assert_line_absent "$manifest" "logo.png"
+  assert_line_absent "$manifest" "data.bin"
+  assert_line_absent "$manifest" "raw.dat"
+  assert_line_absent "$manifest" ".a2a/out/leak.txt"
+  assert_line_absent "$manifest" ".a2a/config"
+
+  assert_not_contains "$bundle" "SECRET_ENV_VALUE"
+  assert_not_contains "$bundle" "PACKAGE_LOCK_SECRET"
+  assert_not_contains "$bundle" "CARGO_LOCK_SECRET"
+  assert_not_contains "$bundle" "VENDOR_SECRET"
+  assert_not_contains "$bundle" "PNG_BINARY_SECRET"
+  assert_not_contains "$bundle" "BINARY_SECRET"
+  assert_not_contains "$bundle" "BINARY_NUL_SECRET"
+  assert_not_contains "$bundle" "A2A_OUT_SECRET"
+}
+
+test_04_start_part_splitting() {
+  local d p i j part size count f
+  d=$(mktemp -d "$WORK/t04b.XXXXXX")
+  p="$d/project"
+  mkdir -p "$p/src"
+  cd "$p" || exit 1
+
+  for i in 1 2 3 4; do
+    {
+      for (( j = 1; j <= 20; j++ )); do
+        printf 'file%s-line%03d padding-padding-padding\n' "$i" "$j"
+      done
+    } > "src/file${i}.txt"
+  done
+
+  A2A_SIZE=500 "$A2A_BIN" start > "$d/start.out" 2>&1
+
+  local -a parts=()
+  while IFS= read -r f; do
+    [[ -n "$f" ]] || continue
+    parts+=("$f")
+  done < <(find .a2a/out -maxdepth 1 -name 'bundle_*.txt' -print | sort)
+
+  count=${#parts[@]}
+  (( count >= 2 )) || die "expected multiple bundle parts, got $count"
+  for part in "${parts[@]}"; do
+    size=$(wc -c < "$part" | tr -d ' ')
+    (( size <= 500 )) || die "bundle part $part exceeds 500 bytes: $size"
+  done
+}
+
+test_05_review() {
+  local d p
+  d=$(mktemp -d "$WORK/t05.XXXXXX")
+  p="$d/project"
+  mkdir -p "$p"
+  cd "$p" || exit 1
+
+  "$A2A_BIN" init > "$d/init.out" 2>&1
+  printf 'ORIGINAL_TRACKED_CONTENT\n' > tracked.txt
+  git add -A
+  git commit -q -m "initial commit"
+
+  printf 'MODIFIED_TRACKED_CONTENT\n' >> tracked.txt
+  printf 'NEW_UNTRACKED_CONTENT\n' > new.txt
+  mkdir -p web
+  printf 'REVIEW_LOCKFILE_SECRET\n' > web/package-lock.json
+  printf 'REVIEW_CARGO_LOCK_SECRET\n' > Cargo.lock
+
+  "$A2A_BIN" review > "$d/review_dirty.out" 2>&1
+
+  [[ -f .a2a/out/review.txt ]] || die "review.txt missing"
+  [[ -f .a2a/out/review_stat.txt ]] || die "review_stat.txt missing for dirty tree"
+  assert_contains .a2a/out/review.txt "MODIFIED_TRACKED_CONTENT"
+  assert_contains .a2a/out/review.txt "===== UNTRACKED FILE: new.txt ====="
+  assert_contains .a2a/out/review.txt "NEW_UNTRACKED_CONTENT"
+  assert_not_contains .a2a/out/review.txt "REVIEW_LOCKFILE_SECRET"
+  assert_not_contains .a2a/out/review.txt "REVIEW_CARGO_LOCK_SECRET"
+
+  rm -f new.txt Cargo.lock web/package-lock.json
+  rmdir web
+  git add -A
+  git commit -q -m "modify tracked"
+  mkdir -p .a2a/out
+  printf 'stale\n' > .a2a/out/review_stat.txt
+
+  "$A2A_BIN" review > "$d/review_clean.out" 2>&1
+
+  assert_contains .a2a/out/review.txt "=== CLEAN TREE: LAST COMMIT & TAGS ==="
+  [[ ! -e .a2a/out/review_stat.txt ]] || die "stale review_stat.txt was not removed"
+  assert_contains "$d/review_clean.out" "clean tree"
+}
+
+test_06_start_incremental() {
+  local d p rc before_last after_last base_commit short_base count part size
+  local q
+  d=$(mktemp -d "$WORK/t06.XXXXXX")
+  p="$d/project"
+  mkdir -p "$p/src" "$p/docs"
+  cd "$p" || exit 1
+
+  "$A2A_BIN" init -y > "$d/init.out" 2>&1
+  printf 'BASE_UNCHANGED\n' > src/keep.txt
+  printf 'BASE_CHANGED\n' > src/change.txt
+  printf 'DOC_BASE\n' > docs/readme.md
+  git add -A
+  git commit -q -m "base"
+
+  rc=0
+  "$A2A_BIN" start --changed < /dev/null > "$d/changed_missing.out" 2>&1 || rc=$?
+  assert_eq "$rc" "1" "start --changed missing baseline exit"
+  assert_contains "$d/changed_missing.out" ".git/a2a.last"
+  assert_contains "$d/changed_missing.out" "--since"
+
+  rc=0
+  "$A2A_BIN" start --changed --since HEAD < /dev/null > "$d/both.out" 2>&1 || rc=$?
+  assert_eq "$rc" "2" "start --changed --since exit"
+
+  rc=0
+  "$A2A_BIN" start --since does-not-exist < /dev/null > "$d/badref.out" 2>&1 || rc=$?
+  assert_eq "$rc" "1" "start --since invalid ref exit"
+
+  "$A2A_BIN" start < /dev/null > "$d/start_base.out" 2>&1
+  [[ -f .git/a2a.last ]] || die ".git/a2a.last not created by start"
+  before_last=$(cat .git/a2a.last)
+
+  printf 'CHANGED_CONTENT_NEW\n' >> src/change.txt
+  printf 'NEW_FILE_CONTENT\n' > src/new.txt
+  printf 'UNTRACKED_DOC\n' > docs/new.md
+  printf 'LOCK_SECRET\n' > package-lock.json
+  mkdir -p .a2a/out
+  printf 'stale\n' > .a2a/out/bundle_99.txt
+
+  "$A2A_BIN" s --changed < /dev/null > "$d/changed.out" 2>&1
+  [[ ! -e .a2a/out/bundle_99.txt ]] || die "stale bundle_99.txt was not removed"
+  [[ -f .a2a/out/bundle_1.txt ]] || die "incremental bundle_1.txt not created"
+  assert_contains .a2a/out/bundle_1.txt "CHANGED_CONTENT_NEW"
+  assert_contains .a2a/out/bundle_1.txt "NEW_FILE_CONTENT"
+  assert_contains .a2a/out/bundle_1.txt "UNTRACKED_DOC"
+  assert_not_contains .a2a/out/bundle_1.txt "LOCK_SECRET"
+  assert_not_contains .a2a/out/bundle_1.txt "BASE_UNCHANGED"
+  assert_not_contains .a2a/out/bundle_1.txt "DOC_BASE"
+  assert_contains "$d/changed.out" "changed since"
+  after_last=$(cat .git/a2a.last)
+  assert_eq "$after_last" "$before_last" "baseline after incremental start"
+
+  "$A2A_BIN" start src < /dev/null > "$d/start_paths.out" 2>&1
+  assert_eq "$(cat .git/a2a.last)" "$before_last" "baseline after path-scoped start"
+
+  rm -f package-lock.json src/new.txt docs/new.md
+  git add -A
+  git commit -q -m "incremental changes"
+  "$A2A_BIN" start < /dev/null > "$d/start_refresh.out" 2>&1
+  rc=0
+  "$A2A_BIN" start --changed < /dev/null > "$d/empty.out" 2>&1 || rc=$?
+  assert_eq "$rc" "0" "start --changed with no changes exit"
+  assert_contains "$d/empty.out" "no changed files"
+  [[ ! -e .a2a/out/bundle_1.txt ]] || die "stale bundle not cleared on empty incremental run"
+
+  q="$d/project2"
+  mkdir -p "$q/src" "$q/other"
+  cd "$q" || exit 1
+  "$A2A_BIN" init -y > "$d/init2.out" 2>&1
+  printf 'ORIGINAL\n' > src/base.txt
+  git add -A
+  git commit -q -m "base"
+  base_commit=$(git rev-parse HEAD)
+  short_base=$(git rev-parse --short "$base_commit")
+  printf 'TRACKED_DIFF\n' >> src/base.txt
+  local i j
+  for i in 1 2 3 4; do
+    {
+      for (( j = 1; j <= 15; j++ )); do
+        printf 'since-file%s-line%03d padding-padding-padding\n' "$i" "$j"
+      done
+    } > "src/since${i}.txt"
+  done
+  printf 'OUTSIDE_SCOPE\n' > other/out.txt
+  git add -A
+  git commit -q -m "changes"
+  "$A2A_BIN" start < /dev/null > "$d/start2.out" 2>&1
+  before_last=$(cat .git/a2a.last)
+  mkdir -p .a2a/out
+  printf 'stale\n' > .a2a/out/bundle_99.txt
+
+  "$A2A_BIN" start "--since=$base_commit" -s 1K src < /dev/null > "$d/since.out" 2>&1
+  [[ ! -e .a2a/out/bundle_99.txt ]] || die "stale bundle not removed by --since"
+  [[ -f .a2a/out/bundle_1.txt ]] || die "--since bundle_1.txt not created"
+  cat .a2a/out/bundle_*.txt > "$d/since_all.txt"
+  assert_contains "$d/since_all.txt" "TRACKED_DIFF"
+  assert_contains "$d/since_all.txt" "since-file1"
+  assert_contains "$d/since_all.txt" "since-file4"
+  assert_not_contains "$d/since_all.txt" "OUTSIDE_SCOPE"
+  assert_contains "$d/since.out" "changed since"
+  assert_contains "$d/since.out" "$short_base"
+  count=$(find .a2a/out -maxdepth 1 -name 'bundle_*.txt' | wc -l | tr -d ' ')
+  (( count >= 2 )) || die "--since -s 1K did not split bundles (got $count)"
+  for part in .a2a/out/bundle_*.txt; do
+    [[ -f "$part" ]] || continue
+    size=$(wc -c < "$part" | tr -d ' ')
+    (( size <= 1024 )) || die "--since part $part exceeds 1024 bytes: $size"
+  done
+  assert_eq "$(cat .git/a2a.last)" "$before_last" "baseline after --since"
+}
+
+test_07_checkpoint_leader_and_agent() {
+  local d checkpoint_out cp_out leader_out agent_out combined term rc
+  d=$(mktemp -d "$WORK/t07.XXXXXX")
+  cd "$d" || exit 1
+
+  checkpoint_out=$("$A2A_BIN" checkpoint)
+  cp_out=$("$A2A_BIN" cp)
+  assert_eq "$checkpoint_out" "$cp_out" "checkpoint vs cp alias"
+  leader_out=$("$A2A_BIN" leader)
+  agent_out=$("$A2A_BIN" agent)
+  combined="$checkpoint_out"$'\n'"$leader_out"$'\n'"$agent_out"
+
+  for term in PRE_COMMIT GIT @REPORT STATE.md; do
+    [[ "$combined" == *"$term"* ]] || die "missing protocol term in combined output: $term"
+  done
+  [[ "$checkpoint_out" == *"Zero-Ops"* ]] || die "checkpoint missing Zero-Ops"
+  [[ "$checkpoint_out" == *"STATE.md"* ]] || die "checkpoint missing STATE.md"
+  [[ "$checkpoint_out" == *"a2a checkpoint"* ]] || die "checkpoint missing checkpoint reference"
+  [[ "$checkpoint_out" == *"a2a s"* ]] || die "checkpoint missing a2a s reference"
+
+  [[ "$leader_out" == *"Leader"* ]] || die "leader missing Leader role"
+  [[ "$leader_out" == *"Product Owner"* ]] || die "leader missing Product Owner"
+  [[ "$leader_out" == *"Agent"* ]] || die "leader missing Agent role"
+  [[ "$leader_out" == *"@A2A"* ]] || die "leader missing @A2A schema"
+  [[ "$leader_out" == *"@REPORT"* ]] || die "leader missing @REPORT protocol"
+  [[ "$leader_out" == *"<80"* ]] || die "leader missing <80 token report rule"
+  [[ "$leader_out" != *"OpenChamber"* ]] || die "leader mentions OpenChamber"
+  [[ "$leader_out" == *"manual git, gh, or file edits"* ]] || die "leader missing Zero-Ops gh rule"
+  [[ "$leader_out" == *"Gitmoji Conventional Commits"* ]] || die "leader missing Gitmoji commits"
+  [[ "$leader_out" == *"0.1.0"* ]] || die "leader missing 0.1.0 start policy"
+  [[ "$leader_out" == *"not production-ready"* ]] || die "leader missing pre-1.0 warning policy"
+  [[ "$leader_out" == *"topics"* ]] || die "leader missing GitHub metadata rule"
+  [[ "$leader_out" == *"Signing protection"* ]] || die "leader missing signing protection"
+  [[ "$leader_out" == *"Persian"* ]] || die "leader missing Persian docs rule"
+
+  [[ "$agent_out" == *"strict A2A Executor Agent"* ]] || die "agent missing Executor Agent role"
+  [[ "$agent_out" == *"@REPORT"* ]] || die "agent missing @REPORT"
+  [[ "$agent_out" != *"OpenChamber"* ]] || die "agent mentions OpenChamber"
+  [[ "$agent_out" == *"--no-gpg-sign"* ]] || die "agent missing no-gpg-sign red line"
+  [[ "$agent_out" == *"commit.gpgsign=false"* ]] || die "agent missing commit.gpgsign=false red line"
+  [[ "$agent_out" == *"NEVER modify host git or gh configuration"* ]] || die "agent missing host git/gh config red line"
+  [[ "$agent_out" == *"gh repository operations"* ]] || die "agent missing explicit gh operations rule"
+
+  "$A2A_BIN" s < /dev/null > "$d/s_prompt.out" 2>&1
+  assert_contains "$d/s_prompt.out" "manual git, gh, or file edits"
+  assert_contains "$d/s_prompt.out" "Gitmoji Conventional Commits"
+  assert_contains "$d/s_prompt.out" "0.1.0"
+  assert_contains "$d/s_prompt.out" "not production-ready"
+  assert_contains "$d/s_prompt.out" "topics"
+  assert_contains "$d/s_prompt.out" "Signing protection"
+
+  rc=0
+  "$A2A_BIN" reset > "$d/reset.out" 2>&1 || rc=$?
+  assert_eq "$rc" "2" "removed reset command exit code"
+}
+
+test_08_install_and_update_e2e() {
+  local d root rel base tmpbin upbin fail1 fail2 port esc
+  local server_pid i rc hash before after leftovers ready
+  d=$(mktemp -d "$WORK/t08.XXXXXX")
+  root="$d/server"
+  rel="$root/test/a2a/releases/download/v9.9.9"
+  mkdir -p "$rel" "$root/repos/test/a2a/releases"
+  printf '{"tag_name":"v9.9.9"}\n' > "$root/repos/test/a2a/releases/latest"
+
+  write_release_binary "$rel/a2a" "9.9.9"
+  hash=$(sha256sum "$rel/a2a" | awk '{print $1}')
+  printf '%s  a2a\n' "$hash" > "$rel/SHA256SUMS"
+
+  port=$(pick_port)
+  ( cd "$root" || exit 1
+    exec python3 -m http.server "$port" --bind 127.0.0.1 > "$d/server.log" 2>&1
+  ) &
+  server_pid=$!
+  printf '%s\n' "$server_pid" >> "$WORK/server.pids"
+  MOCK_SERVER_PID="$server_pid"
+  trap cleanup_mock EXIT
+
+  base="http://127.0.0.1:${port}"
+  ready=0
+  for (( i = 0; i < 50; i++ )); do
+    if curl -fsS "$base/repos/test/a2a/releases/latest" > /dev/null 2>&1; then
+      ready=1
+      break
+    fi
+    sleep 0.1
+  done
+  assert_eq "$ready" "1" "mock http server readiness"
+
+  export A2A_REPO="test/a2a"
+  export A2A_API_URL="$base"
+  export A2A_RELEASE_URL="$base"
+  export A2A_RAW_URL="$base/raw"
+
+  esc=$'\033'
+  "$INSTALL_SH" --help > "$d/install_help.out" 2>&1
+  assert_contains "$d/install_help.out" "--plain"
+  A2A_COLOR=always A2A_PLAIN=1 "$INSTALL_SH" --help > "$d/install_plain_env.out" 2>&1
+  if grep -q "$esc" "$d/install_plain_env.out"; then
+    die "install.sh A2A_PLAIN=1 help emitted ANSI colors"
+  fi
+  assert_not_contains "$d/install_plain_env.out" "🚀"
+  A2A_COLOR=always "$INSTALL_SH" --plain --help > "$d/install_plain_flag.out" 2>&1
+  if grep -q "$esc" "$d/install_plain_flag.out"; then
+    die "install.sh --plain help emitted ANSI colors"
+  fi
+
+  tmpbin="$d/installed"
+  "$INSTALL_SH" --dir "$tmpbin" > "$d/install.out" 2>&1
+  [[ -x "$tmpbin/a2a" ]] || die "install.sh did not install executable a2a"
+  assert_eq "$("$tmpbin/a2a" --version)" "a2a 9.9.9 (deadbee, 2026-01-02)" "installed version"
+  leftovers=$(find "$tmpbin" -maxdepth 1 -name '.a2a-install.*' -print)
+  assert_eq "$leftovers" "" "install temp leftovers"
+
+  upbin="$d/upgrade"
+  mkdir -p "$upbin"
+  cp "$A2A_BIN" "$upbin/a2a"
+  chmod 0755 "$upbin/a2a"
+  assert_eq "$("$upbin/a2a" --version)" "a2a ${CURRENT_VERSION} (dev)" "pre-upgrade version"
+
+  rc=0
+  "$upbin/a2a" u --check > "$d/check_before.out" 2>&1 || rc=$?
+  assert_eq "$rc" "10" "update --check exit before upgrade"
+  assert_contains "$d/check_before.out" "update available"
+
+  "$upbin/a2a" update > "$d/update.out" 2>&1
+  [[ -x "$upbin/a2a" ]] || die "upgraded binary is not executable"
+  assert_eq "$("$upbin/a2a" --version)" "a2a 9.9.9 (deadbee, 2026-01-02)" "upgraded version"
+  leftovers=$(find "$upbin" -maxdepth 1 -name '.a2a-update.*' -print)
+  assert_eq "$leftovers" "" "update temp leftovers"
+
+  rc=0
+  "$upbin/a2a" update --check > "$d/check_after.out" 2>&1 || rc=$?
+  assert_eq "$rc" "0" "update --check exit after upgrade"
+  assert_contains "$d/check_after.out" "up to date"
+
+  fail1="$d/mismatch"
+  mkdir -p "$fail1"
+  cp "$A2A_BIN" "$fail1/a2a"
+  chmod 0755 "$fail1/a2a"
+  before=$(sha256sum "$fail1/a2a" | awk '{print $1}')
+  printf '0000000000000000000000000000000000000000000000000000000000000000  a2a\n' > "$rel/SHA256SUMS"
+  rc=0
+  "$fail1/a2a" update > "$d/mismatch.out" 2>&1 || rc=$?
+  (( rc != 0 )) || die "update succeeded despite SHA256SUMS mismatch"
+  after=$(sha256sum "$fail1/a2a" | awk '{print $1}')
+  assert_eq "$after" "$before" "binary after checksum mismatch"
+  assert_eq "$("$fail1/a2a" --version)" "a2a ${CURRENT_VERSION} (dev)" "mismatch binary version"
+  assert_contains "$d/mismatch.out" "checksum mismatch"
+  leftovers=$(find "$fail1" -maxdepth 1 -name '.a2a-update.*' -print)
+  assert_eq "$leftovers" "" "mismatch leftover temp"
+
+  fail2="$d/badsyntax"
+  mkdir -p "$fail2"
+  cp "$A2A_BIN" "$fail2/a2a"
+  chmod 0755 "$fail2/a2a"
+  before=$(sha256sum "$fail2/a2a" | awk '{print $1}')
+  printf '#!/usr/bin/env bash\nif then fi\n' > "$rel/a2a"
+  chmod 0755 "$rel/a2a"
+  hash=$(sha256sum "$rel/a2a" | awk '{print $1}')
+  printf '%s  a2a\n' "$hash" > "$rel/SHA256SUMS"
+  rc=0
+  "$fail2/a2a" update > "$d/badsyntax.out" 2>&1 || rc=$?
+  (( rc != 0 )) || die "update succeeded despite invalid bash syntax"
+  after=$(sha256sum "$fail2/a2a" | awk '{print $1}')
+  assert_eq "$after" "$before" "binary after invalid syntax"
+  assert_eq "$("$fail2/a2a" --version)" "a2a ${CURRENT_VERSION} (dev)" "badsyntax binary version"
+  assert_contains "$d/badsyntax.out" "syntax"
+  leftovers=$(find "$fail2" -maxdepth 1 -name '.a2a-update.*' -print)
+  assert_eq "$leftovers" "" "badsyntax leftover temp"
+
+  "$INSTALL_SH" --uninstall --dir "$tmpbin" > "$d/uninstall.out" 2>&1
+  [[ ! -e "$tmpbin/a2a" ]] || die "uninstall left a2a binary"
+  assert_contains "$d/uninstall.out" "removed"
+  leftovers=$(find "$tmpbin" -maxdepth 1 -name '.a2a-install.*' -print)
+  assert_eq "$leftovers" "" "uninstall temp leftovers"
+}
+
+test_09_config_and_max_size() {
+  local d p rc cfg i j count part size esc
+  d=$(mktemp -d "$WORK/t09.XXXXXX")
+  p="$d/project"
+  mkdir -p "$p/src"
+  cd "$p" || exit 1
+
+  "$A2A_BIN" init < /dev/null > "$d/init1.out" 2>&1
+  [[ -f .a2a/config ]] || die "init did not create .a2a/config"
+  assert_line_present .a2a/config "MAX_SIZE=250KB"
+  assert_line_absent .a2a/config "PART_LIMIT=250KB"
+  cfg=$(cat .a2a/config)
+
+  "$A2A_BIN" init < /dev/null > "$d/init2.out" 2>&1
+  assert_eq "$(cat .a2a/config)" "$cfg" ".a2a/config after idempotent init"
+  assert_line_present .a2a/config "MAX_SIZE=250KB"
+
+  for bad in 0 -1 abc 1XB; do
+    rc=0
+    "$A2A_BIN" init -s "$bad" < /dev/null > "$d/bad.out" 2>&1 || rc=$?
+    assert_eq "$rc" "2" "init -s $bad exit code"
+  done
+  rc=0
+  "$A2A_BIN" init --size= < /dev/null > "$d/bad.out" 2>&1 || rc=$?
+  assert_eq "$rc" "2" "init --size= exit code"
+  rc=0
+  "$A2A_BIN" init -s "" < /dev/null > "$d/bad.out" 2>&1 || rc=$?
+  assert_eq "$rc" "2" "init -s empty exit code"
+  assert_eq "$(cat .a2a/config)" "$cfg" ".a2a/config after invalid init -s"
+
+  "$A2A_BIN" init -s 2K < /dev/null > "$d/init2k.out" 2>&1
+  assert_line_present .a2a/config "MAX_SIZE=2K"
+  "$A2A_BIN" init --size 1MiB < /dev/null > "$d/init1m.out" 2>&1
+  assert_line_present .a2a/config "MAX_SIZE=1MiB"
+  "$A2A_BIN" init --size=1KB < /dev/null > "$d/init1kb.out" 2>&1
+  assert_line_present .a2a/config "MAX_SIZE=1KB"
+
+  for i in 1 2 3 4; do
+    {
+      for (( j = 1; j <= 12; j++ )); do
+        printf 'file%s-line%03d padding-padding-padding\n' "$i" "$j"
+      done
+    } > "src/file${i}.txt"
+  done
+
+  "$A2A_BIN" start < /dev/null > "$d/start_saved.out" 2>&1
+  assert_contains .a2a/out/bundle_1.txt "Part Limit: 1024 bytes"
+  count=$(find .a2a/out -maxdepth 1 -name 'bundle_*.txt' | wc -l | tr -d ' ')
+  (( count >= 2 )) || die "saved 1KB limit did not split bundles (got $count)"
+  for part in .a2a/out/bundle_*.txt; do
+    [[ -f "$part" ]] || continue
+    size=$(wc -c < "$part" | tr -d ' ')
+    (( size <= 1024 )) || die "saved-limit part $part exceeds 1024 bytes: $size"
+  done
+
+  A2A_SIZE=5KB "$A2A_BIN" start < /dev/null > "$d/start_env.out" 2>&1
+  assert_contains .a2a/out/bundle_1.txt "Part Limit: 5120 bytes"
+  count=$(find .a2a/out -maxdepth 1 -name 'bundle_*.txt' | wc -l | tr -d ' ')
+  assert_eq "$count" "1" "part count with A2A_SIZE=5KB"
+
+  A2A_SIZE="" "$A2A_BIN" start < /dev/null > "$d/start_empty_env.out" 2>&1
+  count=$(find .a2a/out -maxdepth 1 -name 'bundle_*.txt' | wc -l | tr -d ' ')
+  (( count >= 2 )) || die "empty A2A_SIZE did not fall back to saved config"
+
+  A2A_SIZE=5KB "$A2A_BIN" start -s 1KB < /dev/null > "$d/start_cli.out" 2>&1
+  assert_contains .a2a/out/bundle_1.txt "Part Limit: 1024 bytes"
+  count=$(find .a2a/out -maxdepth 1 -name 'bundle_*.txt' | wc -l | tr -d ' ')
+  (( count >= 2 )) || die "CLI -s 1KB did not override env"
+
+  A2A_SIZE=1KB "$A2A_BIN" start --size=5KB < /dev/null > "$d/start_cli_eq.out" 2>&1
+  count=$(find .a2a/out -maxdepth 1 -name 'bundle_*.txt' | wc -l | tr -d ' ')
+  assert_eq "$count" "1" "CLI --size=5KB should produce one part"
+
+  esc=$'\033'
+  if grep -q "$esc" .a2a/config .a2a/RULES.md .a2a/STATE.md .a2a/out/bundle_1.txt; then
+    die "generated files contain ANSI escapes"
+  fi
+
+  git add -A
+  git commit -q -m "base"
+  "$A2A_BIN" start < /dev/null > "$d/start_base.out" 2>&1
+  for i in 1 2 3 4; do
+    printf 'diff-change-%s\n' "$i" >> "src/file${i}.txt"
+  done
+  "$A2A_BIN" s --changed < /dev/null > "$d/changed_saved.out" 2>&1
+  assert_contains .a2a/out/bundle_1.txt "Part Limit: 1024 bytes"
+  count=$(find .a2a/out -maxdepth 1 -name 'bundle_*.txt' | wc -l | tr -d ' ')
+  (( count >= 2 )) || die "incremental start did not use saved 1KB limit"
+  A2A_SIZE=5KB "$A2A_BIN" s --changed < /dev/null > "$d/changed_env.out" 2>&1
+  count=$(find .a2a/out -maxdepth 1 -name 'bundle_*.txt' | wc -l | tr -d ' ')
+  assert_eq "$count" "1" "incremental start with A2A_SIZE=5KB should produce one part"
+
+  A2A_SIZE=5KB "$A2A_BIN" s --changed -s 1K < /dev/null > "$d/changed_cli.out" 2>&1
+  assert_contains .a2a/out/bundle_1.txt "Part Limit: 1024 bytes"
+  count=$(find .a2a/out -maxdepth 1 -name 'bundle_*.txt' | wc -l | tr -d ' ')
+  (( count >= 2 )) || die "incremental -s 1K CLI override did not split bundles"
+  for part in .a2a/out/bundle_*.txt; do
+    [[ -f "$part" ]] || continue
+    size=$(wc -c < "$part" | tr -d ' ')
+    (( size <= 1024 )) || die "incremental -s 1K part $part exceeds 1024 bytes: $size"
+  done
+}
+
+test_10_help_check_and_ui() {
+  local d p empty esc rc
+  d=$(mktemp -d "$WORK/t10.XXXXXX")
+  "$A2A_BIN" -h > "$d/help.out" 2>&1
+  assert_contains "$d/help.out" "LEADER"
+  assert_contains "$d/help.out" "AGENT"
+  assert_contains "$d/help.out" "WORKSPACE & CLI"
+  assert_contains "$d/help.out" "GLOBAL FLAGS"
+  assert_contains "$d/help.out" "start, s"
+  assert_contains "$d/help.out" "review, r"
+  assert_contains "$d/help.out" "checkpoint, cp"
+  assert_contains "$d/help.out" "leader"
+  assert_contains "$d/help.out" "agent"
+  assert_contains "$d/help.out" "check, c"
+  assert_contains "$d/help.out" "update, u"
+  assert_contains "$d/help.out" "version, -v"
+  assert_contains "$d/help.out" -- "--plain"
+  assert_contains "$d/help.out" -- "--no-clip"
+  assert_contains "$d/help.out" "Run 'a2a <command> --help'"
+  assert_not_contains "$d/help.out" "OpenChamber"
+  assert_not_contains "$d/help.out" "Environment:"
+  assert_not_contains "$d/help.out" "A2A_REPO"
+  assert_not_contains "$d/help.out" "A2A_PART_LIMIT"
+  assert_not_contains "$d/help.out" "A2A_SIZE"
+  assert_not_contains "$d/help.out" "reset"
+  assert_not_contains "$d/help.out" "diff"
+  assert_not_contains "$d/help.out" "handoff"
+  assert_not_contains "$d/help.out" "doctor"
+
+  "$A2A_BIN" update -h > "$d/update_help.out" 2>&1
+  assert_contains "$d/update_help.out" -- "--check"
+  assert_contains "$d/update_help.out" -- "--ref"
+  assert_contains "$d/update_help.out" -- "--force"
+  assert_contains "$d/update_help.out" "A2A_REPO"
+  assert_contains "$d/update_help.out" "A2A_API_URL"
+  assert_contains "$d/update_help.out" "A2A_RAW_URL"
+  assert_contains "$d/update_help.out" "A2A_RELEASE_URL"
+  assert_contains "$d/update_help.out" "NOT"
+  assert_contains "$d/update_help.out" "forks/mirrors"
+
+  empty="$d/empty"
+  mkdir -p "$empty"
+  ( cd "$empty" || exit 1; "$A2A_BIN" check > "$d/check_default.out" 2>&1 )
+  assert_contains "$d/check_default.out" "a2a check"
+  assert_contains "$d/check_default.out" "MAX_SIZE: 250KB (256000 bytes, source: default)"
+  assert_contains "$d/check_default.out" "clipboard: disabled via A2A_NO_CLIP=1"
+  assert_contains "$d/check_default.out" "UI: color="
+  assert_contains "$d/check_default.out" "emoji="
+
+  p="$d/project"
+  mkdir -p "$p"
+  ( cd "$p" || exit 1; "$A2A_BIN" init -s 2KB < /dev/null > /dev/null 2>&1 )
+  ( cd "$p" || exit 1; "$A2A_BIN" check > "$d/check.out" 2>&1 )
+  assert_contains "$d/check.out" "a2a check"
+  assert_contains "$d/check.out" "self-update source:"
+  assert_contains "$d/check.out" "MAX_SIZE: 2KB (2048 bytes, source: from .a2a/config)"
+  assert_contains "$d/check.out" "repo: project"
+  assert_contains "$d/check.out" "stack: generic"
+  assert_contains "$d/check.out" ".a2a/config: present"
+  assert_contains "$d/check.out" ".a2a/RULES.md: present"
+  assert_contains "$d/check.out" ".a2a/STATE.md: present"
+  assert_not_contains "$d/check.out" "A2A_REPO:"
+
+  ( cd "$p" || exit 1; A2A_SIZE=5KB "$A2A_BIN" check > "$d/check_env.out" 2>&1 )
+  assert_contains "$d/check_env.out" "MAX_SIZE: 5KB (5120 bytes, source: from env A2A_SIZE)"
+
+  rc=0
+  ( cd "$p" || exit 1; A2A_SIZE=bogus A2A_NO_EMOJI=1 A2A_COLOR=never "$A2A_BIN" check > "$d/check_bad.out" 2>&1 ) || rc=$?
+  (( rc != 0 )) || die "check did not fail on invalid A2A_SIZE"
+  assert_contains "$d/check_bad.out" "[!!]"
+  assert_contains "$d/check_bad.out" "MAX_SIZE"
+
+  esc=$'\033'
+  A2A_COLOR=always A2A_NO_EMOJI=1 "$A2A_BIN" check > "$d/check_color.out" 2>&1
+  grep -q "$esc" "$d/check_color.out" || die "A2A_COLOR=always did not emit ANSI colors"
+  assert_contains "$d/check_color.out" "[ok]"
+  assert_not_contains "$d/check_color.out" "✅"
+
+  A2A_COLOR=never "$A2A_BIN" check > "$d/check_nocolor.out" 2>&1
+  if grep -q "$esc" "$d/check_nocolor.out"; then
+    die "A2A_COLOR=never emitted ANSI colors"
+  fi
+
+  A2A_COLOR=always A2A_PLAIN=1 "$A2A_BIN" check > "$d/check_plain_env.out" 2>&1
+  if grep -q "$esc" "$d/check_plain_env.out"; then
+    die "A2A_PLAIN=1 emitted ANSI colors"
+  fi
+  assert_contains "$d/check_plain_env.out" "[ok]"
+  assert_contains "$d/check_plain_env.out" "UI: color=never (A2A_PLAIN)"
+  assert_not_contains "$d/check_plain_env.out" "✅"
+
+  A2A_COLOR=always "$A2A_BIN" --plain check > "$d/check_plain_before.out" 2>&1
+  if grep -q "$esc" "$d/check_plain_before.out"; then
+    die "--plain before subcommand emitted ANSI colors"
+  fi
+  assert_contains "$d/check_plain_before.out" "UI: color=never (A2A_PLAIN)"
+  A2A_COLOR=always "$A2A_BIN" check --plain > "$d/check_plain_after.out" 2>&1
+  if grep -q "$esc" "$d/check_plain_after.out"; then
+    die "--plain after subcommand emitted ANSI colors"
+  fi
+  assert_contains "$d/check_plain_after.out" "UI: color=never (A2A_PLAIN)"
+
+  ( unset A2A_NO_CLIP; "$A2A_BIN" --no-clip check > "$d/check_noclip_before.out" 2>&1 )
+  assert_contains "$d/check_noclip_before.out" "clipboard: disabled via A2A_NO_CLIP=1"
+  ( unset A2A_NO_CLIP; "$A2A_BIN" check --no-clip > "$d/check_noclip_after.out" 2>&1 )
+  assert_contains "$d/check_noclip_after.out" "clipboard: disabled via A2A_NO_CLIP=1"
+
+  LC_ALL=C "$A2A_BIN" check > "$d/check_locale.out" 2>&1
+  assert_contains "$d/check_locale.out" "[ok]"
+  assert_not_contains "$d/check_locale.out" "✅"
+}
+
+test_11_size_errors_and_help_color() {
+  local d p rc esc ver
+  d=$(mktemp -d "$WORK/t11.XXXXXX")
+  p="$d/project"
+  mkdir -p "$p"
+  cd "$p" || exit 1
+  "$A2A_BIN" init < /dev/null > "$d/init.out" 2>&1
+  git add -A
+  git commit -q -m "base"
+
+  for cmd in init start; do
+    rc=0
+    "$A2A_BIN" "$cmd" --size= < /dev/null > "$d/bad.out" 2>&1 || rc=$?
+    assert_eq "$rc" "2" "$cmd --size= exit code"
+    rc=0
+    "$A2A_BIN" "$cmd" -s 0 < /dev/null > "$d/bad.out" 2>&1 || rc=$?
+    assert_eq "$rc" "2" "$cmd -s 0 exit code"
+    rc=0
+    "$A2A_BIN" "$cmd" -s bad < /dev/null > "$d/bad.out" 2>&1 || rc=$?
+    assert_eq "$rc" "2" "$cmd -s bad exit code"
+    rc=0
+    "$A2A_BIN" "$cmd" -s "" < /dev/null > "$d/bad.out" 2>&1 || rc=$?
+    assert_eq "$rc" "2" "$cmd -s empty exit code"
+  done
+
+  rc=0
+  "$A2A_BIN" diff > "$d/diff.out" 2>&1 || rc=$?
+  assert_eq "$rc" "2" "removed diff command exit code"
+
+  esc=$'\033'
+  ver=$(A2A_COLOR=always "$A2A_BIN" --version)
+  assert_eq "$ver" "$("$A2A_BIN" --version)" "A2A_COLOR=always --version"
+  if [[ "$ver" == *"$esc"* ]]; then
+    die "A2A_COLOR=always --version emitted ANSI escapes"
+  fi
+  ver=$(A2A_COLOR=always "$A2A_BIN" version)
+  if [[ "$ver" == *"$esc"* ]]; then
+    die "A2A_COLOR=always version emitted ANSI escapes"
+  fi
+
+  A2A_COLOR=always "$A2A_BIN" -h > "$d/help_color.out" 2>&1
+  grep -q "$esc" "$d/help_color.out" || die "A2A_COLOR=always -h did not emit ANSI colors"
+  A2A_COLOR=never "$A2A_BIN" -h > "$d/help_nocolor.out" 2>&1
+  if grep -q "$esc" "$d/help_nocolor.out"; then
+    die "A2A_COLOR=never -h emitted ANSI colors"
+  fi
+  "$A2A_BIN" -h > "$d/help_pipe.out" 2>&1
+  if grep -q "$esc" "$d/help_pipe.out"; then
+    die "piped -h emitted ANSI colors"
+  fi
+  A2A_COLOR=always "$A2A_BIN" --plain -h > "$d/help_plain.out" 2>&1
+  if grep -q "$esc" "$d/help_plain.out"; then
+    die "--plain -h emitted ANSI colors"
+  fi
+}
+
+test_12_short_aliases() {
+  local d p
+  d=$(mktemp -d "$WORK/t12.XXXXXX")
+  p="$d/project"
+  mkdir -p "$p"
+  cd "$p" || exit 1
+
+  "$A2A_BIN" init -y > "$d/init.out" 2>&1
+  printf 'ALIAS_CONTENT\n' > a.txt
+  git add -A
+  git commit -q -m "base"
+
+  "$A2A_BIN" s < /dev/null > "$d/s.out" 2>&1
+  [[ -f .a2a/out/bundle_1.txt ]] || die "s alias did not bundle"
+  assert_contains .a2a/out/bundle_1.txt "ALIAS_CONTENT"
+  "$A2A_BIN" start < /dev/null > "$d/start.out" 2>&1
+  [[ -f .a2a/out/bundle_1.txt ]] || die "start did not bundle"
+
+  printf 'DIRTY\n' >> a.txt
+  "$A2A_BIN" r > "$d/r.out" 2>&1
+  [[ -f .a2a/out/review.txt ]] || die "r alias did not review"
+  assert_contains .a2a/out/review.txt "DIRTY"
+  "$A2A_BIN" review > "$d/review.out" 2>&1
+  [[ -f .a2a/out/review.txt ]] || die "review did not review"
+
+  "$A2A_BIN" c > "$d/c.out" 2>&1
+  assert_contains "$d/c.out" "a2a check"
+  "$A2A_BIN" check > "$d/check.out" 2>&1
+  assert_contains "$d/check.out" "a2a check"
+
+  assert_eq "$("$A2A_BIN" -v)" "$("$A2A_BIN" version)" "-v vs version"
+  assert_eq "$("$A2A_BIN" -v)" "$("$A2A_BIN" --version)" "-v vs --version"
+
+  "$A2A_BIN" u -h > "$d/u_help.out" 2>&1
+  assert_contains "$d/u_help.out" -- "--check"
+  "$A2A_BIN" update -h > "$d/update_help.out" 2>&1
+  assert_contains "$d/update_help.out" -- "--check"
+}
+
+test_13_help_and_strict_args() {
+  local d cmd topic rc esc
+  d=$(mktemp -d "$WORK/t13.XXXXXX")
+  cd "$d" || exit 1
+
+  for cmd in init start review checkpoint leader agent check update version; do
+    "$A2A_BIN" "$cmd" --help > "$d/${cmd}_flag.out" 2>&1
+    assert_contains "$d/${cmd}_flag.out" "USAGE"
+    "$A2A_BIN" help "$cmd" > "$d/${cmd}_help.out" 2>&1
+    assert_contains "$d/${cmd}_help.out" "USAGE"
+    assert_eq "$(cat "$d/${cmd}_flag.out")" "$(cat "$d/${cmd}_help.out")" "$cmd --help vs help $cmd"
+  done
+
+  "$A2A_BIN" help s > "$d/help_s.out" 2>&1
+  assert_contains "$d/help_s.out" -- "--changed"
+  "$A2A_BIN" help cp > "$d/help_cp.out" 2>&1
+  assert_contains "$d/help_cp.out" "checkpoint"
+  "$A2A_BIN" help u > "$d/help_u.out" 2>&1
+  assert_contains "$d/help_u.out" -- "--check"
+  "$A2A_BIN" help c > "$d/help_c.out" 2>&1
+  assert_contains "$d/help_c.out" "check"
+
+  "$A2A_BIN" start --help > "$d/start_help.out" 2>&1
+  assert_contains "$d/start_help.out" -- "-s, --size"
+  assert_contains "$d/start_help.out" -- "--changed"
+  assert_contains "$d/start_help.out" -- "--since"
+  "$A2A_BIN" init --help > "$d/init_help.out" 2>&1
+  assert_contains "$d/init_help.out" -- "-s, --size"
+  assert_contains "$d/init_help.out" -- "-y, --yes"
+
+  for topic in reset nope diff handoff doctor; do
+    rc=0
+    "$A2A_BIN" help "$topic" > "$d/unknown_help.out" 2>&1 || rc=$?
+    assert_eq "$rc" "2" "help $topic exit code"
+  done
+
+  for cmd in review checkpoint leader agent check version; do
+    rc=0
+    "$A2A_BIN" "$cmd" --bogus > "$d/bad_flag.out" 2>&1 || rc=$?
+    assert_eq "$rc" "2" "$cmd --bogus exit code"
+    rc=0
+    "$A2A_BIN" "$cmd" extra > "$d/bad_arg.out" 2>&1 || rc=$?
+    assert_eq "$rc" "2" "$cmd extra exit code"
+  done
+
+  esc=$'\033'
+  A2A_COLOR=always "$A2A_BIN" --plain -h > "$d/plain_before_help.out" 2>&1
+  if grep -q "$esc" "$d/plain_before_help.out"; then
+    die "--plain before -h emitted ANSI colors"
+  fi
+  A2A_COLOR=always "$A2A_BIN" -h --plain > "$d/plain_after_help.out" 2>&1
+  if grep -q "$esc" "$d/plain_after_help.out"; then
+    die "--plain after -h emitted ANSI colors"
+  fi
+  assert_eq "$("$A2A_BIN" --plain version)" "$("$A2A_BIN" version --plain)" "global --plain before/after version"
+  assert_eq "$("$A2A_BIN" --no-clip leader)" "$("$A2A_BIN" leader --no-clip)" "global --no-clip before/after leader"
+}
+
+FAILED=0
+
+run_test() {
+  local name="$1"
+  shift
+  local rc
+  set +e
+  ( set -euo pipefail; "$@" )
+  rc=$?
+  set -e
+  if (( rc == 0 )); then
+    printf 'PASS: %s\n' "$name"
+  else
+    printf 'FAIL: %s\n' "$name"
+    FAILED=$((FAILED + 1))
+  fi
+}
+
+run_test "01 version metadata and check" test_01_version_and_check
+run_test "02 start auto-init and idempotent init" test_02_start_auto_init_and_init_idempotent
+run_test "03 stack auto-detection" test_03_stack_detection
+run_test "04a start exclusions and ordering" test_04_start_exclusions_and_order
+run_test "04b start part splitting" test_04_start_part_splitting
+run_test "05 review dirty and clean tree" test_05_review
+run_test "06 start incremental changed and since" test_06_start_incremental
+run_test "07 checkpoint, leader, and agent prompts" test_07_checkpoint_leader_and_agent
+run_test "08 install and update end-to-end" test_08_install_and_update_e2e
+run_test "09 config and MAX_SIZE precedence" test_09_config_and_max_size
+run_test "10 help, check, and UI policy" test_10_help_check_and_ui
+run_test "11 size errors and help color" test_11_size_errors_and_help_color
+run_test "12 short aliases" test_12_short_aliases
+run_test "13 dedicated help and strict argument validation" test_13_help_and_strict_args
+
+if (( FAILED > 0 )); then
+  printf '%d test(s) failed\n' "$FAILED" >&2
+  exit 1
+fi
+printf 'All tests passed\n'

@@ -1,0 +1,2051 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
+set -euo pipefail
+
+A2A_VERSION="0.1.0"
+A2A_COMMIT="dev"
+A2A_BUILD_DATE="unknown"
+A2A_REPO="${A2A_REPO:-MahdiAkrami01/a2a}"
+A2A_API_URL="${A2A_API_URL:-https://api.github.com}"
+A2A_RAW_URL="${A2A_RAW_URL:-https://raw.githubusercontent.com}"
+A2A_RELEASE_URL="${A2A_RELEASE_URL:-https://github.com}"
+A2A_SIZE="${A2A_SIZE:-}"
+A2A_DEFAULT_MAX_SIZE="250KB"
+A2A_MAX_SIZE_BYTES=""
+
+A2A_EXCLUDE_PATHS=(
+  ':(exclude).a2a/out'
+  ':(exclude)*.lock'
+  ':(exclude)package-lock.json'
+  ':(exclude)yarn.lock'
+  ':(exclude)pnpm-lock.yaml'
+  ':(exclude)poetry.lock'
+  ':(exclude)Gemfile.lock'
+)
+
+UI_RESET=""
+UI_BOLD=""
+UI_RED=""
+UI_GREEN=""
+UI_YELLOW=""
+UI_CYAN=""
+UI_OK="[ok]"
+UI_BAD="[!!]"
+UI_INFO="[--]"
+UI_WARN="[!]"
+UI_ROCKET="[+]"
+UI_PKG="[+]"
+UI_SEARCH="[+]"
+UI_CLIP="[+]"
+UI_UPDATE="[+]"
+UI_CHECK="[--]"
+UI_TIP="[--]"
+ER_RESET=""
+ER_RED=""
+ER_GREEN=""
+ER_YELLOW=""
+
+color_enabled() {
+  local fd="${1:-1}"
+  local mode="${A2A_COLOR:-auto}"
+  [[ "${A2A_PLAIN:-0}" != "1" ]] || return 1
+  case "$mode" in
+    always) return 0 ;;
+    never) return 1 ;;
+    auto|"") ;;
+    *) mode="auto" ;;
+  esac
+  [[ -t "$fd" ]] || return 1
+  [[ "${TERM:-}" != "dumb" ]] || return 1
+  [[ -z "${NO_COLOR:-}" ]] || return 1
+  return 0
+}
+
+emoji_enabled() {
+  local loc
+  [[ "${A2A_PLAIN:-0}" != "1" ]] || return 1
+  [[ "${A2A_NO_EMOJI:-0}" != "1" ]] || return 1
+  [[ "${TERM:-}" != "dumb" ]] || return 1
+  loc="${LC_ALL:-${LC_CTYPE:-${LANG:-}}}"
+  loc="${loc,,}"
+  case "$loc" in
+    *utf-8*|*utf8*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+setup_ui() {
+  UI_RESET=""
+  UI_BOLD=""
+  UI_RED=""
+  UI_GREEN=""
+  UI_YELLOW=""
+  UI_CYAN=""
+  if color_enabled 1; then
+    UI_RESET=$'\033[0m'
+    UI_BOLD=$'\033[1m'
+    UI_RED=$'\033[31m'
+    UI_GREEN=$'\033[32m'
+    UI_YELLOW=$'\033[33m'
+    UI_CYAN=$'\033[36m'
+  fi
+  ER_RESET=""
+  ER_RED=""
+  ER_GREEN=""
+  ER_YELLOW=""
+  if color_enabled 2; then
+    ER_RESET=$'\033[0m'
+    ER_RED=$'\033[31m'
+    ER_GREEN=$'\033[32m'
+    ER_YELLOW=$'\033[33m'
+  fi
+  if emoji_enabled; then
+    UI_OK="✅"
+    UI_BAD="❌"
+    UI_INFO="💡"
+    UI_WARN="⚡"
+    UI_ROCKET="🚀"
+    UI_PKG="📦"
+    UI_SEARCH="🔍"
+    UI_CLIP="📋"
+    UI_UPDATE="🔄"
+    UI_CHECK="🩺"
+    UI_TIP="💡"
+  else
+    UI_OK="[ok]"
+    UI_BAD="[!!]"
+    UI_INFO="[--]"
+    UI_WARN="[!]"
+    UI_ROCKET="[+]"
+    UI_PKG="[+]"
+    UI_SEARCH="[+]"
+    UI_CLIP="[+]"
+    UI_UPDATE="[+]"
+    UI_CHECK="[--]"
+    UI_TIP="[--]"
+  fi
+}
+
+parse_size_bytes() {
+  local raw="${1:-}"
+  local s num unit mult maxstr bytes
+  s="${raw#"${raw%%[![:space:]]*}"}"
+  s="${s%"${s##*[![:space:]]}"}"
+  if [[ -z "$s" ]]; then
+    printf '%s %sa2a: invalid size: empty value (use e.g. 70KB, 250KB, 1MB)%s\n' "$UI_BAD" "$ER_RED" "$ER_RESET" >&2
+    return 2
+  fi
+  if [[ ! "$s" =~ ^([0-9]+)[[:space:]]*([A-Za-z]*)$ ]]; then
+    printf '%s %sa2a: invalid size: %s (use e.g. 70KB, 250KB, 1MB)%s\n' "$UI_BAD" "$ER_RED" "$raw" "$ER_RESET" >&2
+    return 2
+  fi
+  num="${BASH_REMATCH[1]}"
+  unit="${BASH_REMATCH[2]}"
+  unit="${unit,,}"
+  case "$unit" in
+    ""|b) mult=1 ;;
+    k|kb|kib) mult=1024 ;;
+    m|mb|mib) mult=1048576 ;;
+    *)
+      printf '%s %sa2a: invalid size unit in: %s (use B, K, KB, KiB, M, MB, or MiB)%s\n' "$UI_BAD" "$ER_RED" "$raw" "$ER_RESET" >&2
+      return 2
+      ;;
+  esac
+  num="${num#"${num%%[!0]*}"}"
+  if [[ -z "$num" ]]; then
+    printf '%s %sa2a: size must be greater than zero: %s%s\n' "$UI_BAD" "$ER_RED" "$raw" "$ER_RESET" >&2
+    return 2
+  fi
+  maxstr=$(( 9223372036854775807 / mult ))
+  # shellcheck disable=SC2071
+  if (( ${#num} > ${#maxstr} )) || { (( ${#num} == ${#maxstr} )) && [[ "$num" > "$maxstr" ]]; }; then
+    printf '%s %sa2a: size out of range: %s%s\n' "$UI_BAD" "$ER_RED" "$raw" "$ER_RESET" >&2
+    return 2
+  fi
+  bytes=$(( num * mult ))
+  printf '%s\n' "$bytes"
+}
+
+read_config_value() {
+  local key="$1"
+  local file=".a2a/config"
+  [[ -f "$file" ]] || return 0
+  A2A_CFG_KEY="$key" awk '
+    BEGIN { key = ENVIRON["A2A_CFG_KEY"]; prefix = key "=" }
+    index($0, prefix) == 1 {
+      sub(/\r$/, "")
+      print substr($0, length(prefix) + 1)
+      exit
+    }
+  ' "$file"
+}
+
+write_config_value() {
+  local key="$1"
+  local value="$2"
+  local file=".a2a/config"
+  local tmp
+  mkdir -p .a2a
+  tmp=$(mktemp ".a2a/.config.XXXXXX")
+  if [[ -f "$file" ]]; then
+    if ! A2A_CFG_KEY="$key" A2A_CFG_VAL="$value" awk '
+      BEGIN { key = ENVIRON["A2A_CFG_KEY"]; val = ENVIRON["A2A_CFG_VAL"]; done = 0 }
+      index($0, key "=") == 1 {
+        if (!done) { print key "=" val; done = 1 }
+        next
+      }
+      { print }
+      END { if (!done) print key "=" val }
+    ' "$file" > "$tmp"; then
+      rm -f -- "$tmp"
+      return 1
+    fi
+  else
+    printf '%s=%s\n' "$key" "$value" > "$tmp"
+  fi
+  mv -f -- "$tmp" "$file"
+}
+
+resolve_max_size() {
+  local cli_raw="${1:-}"
+  local raw=""
+  local bytes
+  if [[ -n "$cli_raw" ]]; then
+    raw="$cli_raw"
+  elif [[ -n "${A2A_SIZE:-}" ]]; then
+    raw="$A2A_SIZE"
+  else
+    raw=$(read_config_value "MAX_SIZE")
+    if [[ -z "$raw" ]]; then
+      raw="$A2A_DEFAULT_MAX_SIZE"
+    fi
+  fi
+  if ! bytes=$(parse_size_bytes "$raw"); then
+    exit 2
+  fi
+  A2A_MAX_SIZE_BYTES="$bytes"
+}
+
+repo_root() {
+  git rev-parse --show-toplevel 2>/dev/null || pwd
+}
+
+git_dir() {
+  git rev-parse --absolute-git-dir 2>/dev/null || printf '%s\n' ".git"
+}
+
+has_head() {
+  git rev-parse --verify -q HEAD >/dev/null 2>&1
+}
+
+enter_repo() {
+  local root
+  root=$(repo_root)
+  cd "$root" || exit 1
+}
+
+A2A_TMP_PATHS=()
+A2A_UPDATE_TMP=""
+
+cleanup_temps() {
+  local i
+  for (( i = 0; i < ${#A2A_TMP_PATHS[@]}; i++ )); do
+    rm -rf "${A2A_TMP_PATHS[$i]}"
+  done
+}
+
+cleanup_update_tmp() {
+  if [[ -n "${A2A_UPDATE_TMP:-}" ]]; then
+    rm -f -- "$A2A_UPDATE_TMP" || true
+  fi
+}
+
+register_temp() {
+  A2A_TMP_PATHS+=("$1")
+  trap cleanup_temps EXIT
+}
+
+make_temp() {
+  local base
+  base="${TMPDIR:-/tmp}"
+  mkdir -p "$base" 2>/dev/null || base="/tmp"
+  mktemp "$base/a2a.XXXXXX"
+}
+
+make_temp_dir() {
+  local base
+  base="${TMPDIR:-/tmp}"
+  mkdir -p "$base" 2>/dev/null || base="/tmp"
+  mktemp -d "$base/a2a.XXXXXX"
+}
+
+clipboard_try() {
+  local file="$1"
+  local os
+  if [[ "${A2A_NO_CLIP:-0}" == "1" ]]; then
+    return 1
+  fi
+  os=$(uname -s)
+  if [[ "$os" == "Darwin" ]] && command -v pbcopy >/dev/null 2>&1; then
+    if pbcopy < "$file" 2>/dev/null; then
+      return 0
+    fi
+  fi
+  if [[ -n "${WAYLAND_DISPLAY:-}" ]] && command -v wl-copy >/dev/null 2>&1; then
+    if wl-copy < "$file" 2>/dev/null; then
+      return 0
+    fi
+  fi
+  if [[ -n "${DISPLAY:-}" ]] && command -v xclip >/dev/null 2>&1; then
+    if xclip -selection clipboard < "$file" 2>/dev/null; then
+      return 0
+    fi
+  fi
+  if [[ -n "${DISPLAY:-}" ]] && command -v xsel >/dev/null 2>&1; then
+    if xsel --clipboard --input < "$file" 2>/dev/null; then
+      return 0
+    fi
+  fi
+  if [[ "$os" != "Linux" ]] && command -v pbcopy >/dev/null 2>&1; then
+    if pbcopy < "$file" 2>/dev/null; then
+      return 0
+    fi
+  fi
+  return 1
+}
+
+clipboard_copy() {
+  local file="$1"
+  if [[ ! -f "$file" ]]; then
+    return 0
+  fi
+  if clipboard_try "$file"; then
+    return 0
+  fi
+  cat "$file"
+  return 0
+}
+
+ensure_gitignore_line() {
+  local line="$1"
+  if [[ ! -f .gitignore ]]; then
+    printf '%s\n' "$line" > .gitignore
+  elif ! grep -qxF "$line" .gitignore; then
+    if [[ -n "$(tail -c 1 .gitignore)" ]]; then
+      printf '\n' >> .gitignore
+    fi
+    printf '%s\n' "$line" >> .gitignore
+  fi
+}
+
+is_wordpress() {
+  if [[ -f wp-config.php || -d wp-content ]]; then
+    return 0
+  fi
+  if [[ -f style.css ]] && grep -qs 'Theme Name:' style.css; then
+    return 0
+  fi
+  local f
+  for f in ./*.php; do
+    [[ -f "$f" ]] || continue
+    if grep -qs 'Plugin Name:' "$f"; then
+      return 0
+    fi
+  done
+  return 1
+}
+
+detect_stack() {
+  if [[ -f Cargo.toml ]]; then
+    printf '%s\n' "rust"
+  elif is_wordpress; then
+    printf '%s\n' "wordpress"
+  elif [[ -f composer.json || -f artisan ]]; then
+    printf '%s\n' "php"
+  elif [[ -f package.json ]]; then
+    printf '%s\n' "node"
+  elif [[ -f pyproject.toml || -f setup.py || -f requirements.txt ]]; then
+    printf '%s\n' "python"
+  else
+    printf '%s\n' "generic"
+  fi
+}
+
+verify_for_stack() {
+  case "$1" in
+    rust)
+      printf '%s\n' 'cargo fmt --all -- --check && cargo clippy --all-targets -- -D warnings && cargo test'
+      ;;
+    wordpress|php)
+      local cmd
+      cmd="find . -path ./vendor -prune -o -name '*.php' -print0 | xargs -0 -r -n1 php -l"
+      if [[ -e vendor/bin/phpstan ]]; then
+        cmd="$cmd && vendor/bin/phpstan analyse --no-progress"
+      fi
+      printf '%s\n' "$cmd"
+      ;;
+    node)
+      printf '%s\n' 'npm test'
+      ;;
+    python)
+      printf '%s\n' 'pytest -q'
+      ;;
+    *)
+      printf '%s\n' 'git diff --check'
+      ;;
+  esac
+}
+
+should_skip_path() {
+  local f="$1"
+  local p="${f#./}"
+  local base ext lower part rest
+  case "$p" in
+    .a2a/out|.a2a/out/*) return 0 ;;
+    .a2a/config|.a2a/config/*) return 0 ;;
+    .git|.git/*) return 0 ;;
+    vendor/*|*/vendor/*) return 0 ;;
+    node_modules/*|*/node_modules/*) return 0 ;;
+    target/*|*/target/*) return 0 ;;
+    dist/*|*/dist/*) return 0 ;;
+    build/*|*/build/*) return 0 ;;
+  esac
+  base="${p##*/}"
+  case "$base" in
+    .env.example|.env.sample|.env.template) ;;
+    .env|.env.*) return 0 ;;
+  esac
+  case "$p" in
+    .a2a/STATE.md|.a2a/RULES.md|.gitignore|.github/*) ;;
+    *)
+      rest="$p"
+      while [[ "$rest" == */* ]]; do
+        part="${rest%%/*}"
+        rest="${rest#*/}"
+        if [[ "$part" == .* && "$part" != "." && "$part" != ".." ]]; then
+          return 0
+        fi
+      done
+      if [[ "$rest" == .* && "$rest" != "." && "$rest" != ".." ]]; then
+        case "$rest" in
+          .env.example|.env.sample|.env.template) ;;
+          *) return 0 ;;
+        esac
+      fi
+      ;;
+  esac
+  lower="${p,,}"
+  case "$lower" in
+    package-lock.json|*/package-lock.json|pnpm-lock.yaml|*/pnpm-lock.yaml|*.lock) return 0 ;;
+    *.min.js|*.min.css|*.map) return 0 ;;
+  esac
+  if [[ "$base" == *.* ]]; then
+    ext="${base##*.}"
+  else
+    ext=""
+  fi
+  ext="${ext,,}"
+  case "$ext" in
+    png|jpg|jpeg|gif|webp|ico|pdf|zip|gz|tgz|bz2|xz|tar|7z|rar) return 0 ;;
+    mp3|mp4|mov|avi|wav|ogg|webm) return 0 ;;
+    woff|woff2|ttf|otf|eot) return 0 ;;
+    exe|so|dylib|dll|bin|o|a|class|jar|wasm|pyc|pyo|sqlite|db) return 0 ;;
+  esac
+  return 1
+}
+
+is_text_file() {
+  local f="$1"
+  [[ -f "$f" && -s "$f" ]] || return 1
+  grep -Iq '' "$f" 2>/dev/null
+}
+
+file_bytes() {
+  wc -c < "$1" | tr -d ' '
+}
+
+file_lines() {
+  wc -l < "$1" | tr -d ' '
+}
+
+collect_files() {
+  local -a paths=("$@")
+  local f p keep
+  while IFS= read -r -d '' f; do
+    [[ -n "$f" ]] || continue
+    should_skip_path "$f" && continue
+    is_text_file "$f" || continue
+    if (( ${#paths[@]} > 0 )); then
+      keep=0
+      for p in "${paths[@]}"; do
+        p="${p#./}"
+        p="${p%/}"
+        if [[ "$f" == "$p" || "$f" == "$p/"* ]]; then
+          keep=1
+          break
+        fi
+      done
+      if (( keep == 0 )); then
+        continue
+      fi
+    fi
+    printf '%s\n' "$f"
+  done < <(git ls-files -z --cached --others --exclude-standard)
+}
+
+collect_incremental_files() {
+  local base="$1"
+  shift
+  local -a paths=("$@")
+  local f p keep
+  local -A seen=()
+  while IFS= read -r -d '' f; do
+    [[ -n "$f" ]] || continue
+    if [[ -n "${seen[$f]+x}" ]]; then
+      continue
+    fi
+    should_skip_path "$f" && continue
+    is_text_file "$f" || continue
+    if (( ${#paths[@]} > 0 )); then
+      keep=0
+      for p in "${paths[@]}"; do
+        p="${p#./}"
+        p="${p%/}"
+        if [[ "$f" == "$p" || "$f" == "$p/"* ]]; then
+          keep=1
+          break
+        fi
+      done
+      if (( keep == 0 )); then
+        continue
+      fi
+    fi
+    seen["$f"]=1
+    printf '%s\n' "$f"
+  done < <(git diff --name-only -z --diff-filter=ACMRT "$base" -- . "${A2A_EXCLUDE_PATHS[@]}")
+  while IFS= read -r -d '' f; do
+    [[ -n "$f" ]] || continue
+    if [[ -n "${seen[$f]+x}" ]]; then
+      continue
+    fi
+    should_skip_path "$f" && continue
+    is_text_file "$f" || continue
+    if (( ${#paths[@]} > 0 )); then
+      keep=0
+      for p in "${paths[@]}"; do
+        p="${p#./}"
+        p="${p%/}"
+        if [[ "$f" == "$p" || "$f" == "$p/"* ]]; then
+          keep=1
+          break
+        fi
+      done
+      if (( keep == 0 )); then
+        continue
+      fi
+    fi
+    seen["$f"]=1
+    printf '%s\n' "$f"
+  done < <(git ls-files -z --others --exclude-standard | sort -z)
+}
+
+PACK_TMPDIR=""
+PACK_PART=1
+PACK_CUR=""
+PACK_CURSIZE=0
+PACK_PART_CAP=0
+PACK_LIMIT=0
+
+pack_new_part() {
+  PACK_PART=$((PACK_PART + 1))
+  PACK_CUR="$PACK_TMPDIR/part_$PACK_PART"
+  : > "$PACK_CUR"
+  PACK_CURSIZE=0
+  PACK_PART_CAP="$PACK_LIMIT"
+}
+
+pack_append_piece() {
+  local src="$1"
+  local label="$2"
+  local total offset header header_len remaining avail take
+  total=$(file_bytes "$src")
+  offset=0
+  while (( offset < total )); do
+    remaining=$((total - offset))
+    printf -v header '\n===== FILE: %s =====\n' "$label"
+    header_len=${#header}
+    if (( PACK_CURSIZE > 0 && PACK_CURSIZE + header_len + remaining > PACK_PART_CAP )); then
+      pack_new_part
+    fi
+    avail=$((PACK_PART_CAP - PACK_CURSIZE - header_len))
+    if (( avail >= remaining )); then
+      printf '%s' "$header" >> "$PACK_CUR"
+      if (( offset == 0 )); then
+        cat "$src" >> "$PACK_CUR"
+      else
+        tail -c +"$((offset + 1))" "$src" >> "$PACK_CUR"
+      fi
+      PACK_CURSIZE=$((PACK_CURSIZE + header_len + remaining))
+      offset=$total
+    else
+      if (( PACK_CURSIZE > 0 )); then
+        pack_new_part
+        avail=$((PACK_PART_CAP - PACK_CURSIZE - header_len))
+      fi
+      if (( avail < 1 )); then
+        avail=1
+      fi
+      take=$avail
+      printf '%s' "$header" >> "$PACK_CUR"
+      if (( offset == 0 )); then
+        head -c "$take" "$src" >> "$PACK_CUR"
+      else
+        tail -c +"$((offset + 1))" "$src" | head -c "$take" >> "$PACK_CUR"
+      fi
+      PACK_CURSIZE=$((PACK_CURSIZE + header_len + take))
+      offset=$((offset + take))
+      if (( offset < total )); then
+        pack_new_part
+      fi
+    fi
+  done
+}
+
+write_manifest() {
+  local out="$1"
+  local prefix="$2"
+  local total="$3"
+  shift 3
+  local head_line="(unborn)" f
+  if has_head; then
+    head_line=$(git rev-parse HEAD)
+  fi
+  {
+    printf '# A2A Bundle: %s\n' "$prefix"
+    printf 'A2A Version: %s\n' "$A2A_VERSION"
+    printf 'Repo: %s\n' "$(basename "$(repo_root)")"
+    printf 'Date: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    printf 'HEAD: %s\n' "$head_line"
+    printf 'Parts: %s\n' "$total"
+    printf 'Part Limit: %s bytes\n' "$A2A_MAX_SIZE_BYTES"
+    printf 'File Count: %s\n' "$#"
+    printf '\n===== MANIFEST =====\n'
+    for f in "$@"; do
+      printf '%s\n' "$f"
+    done
+    printf '====================\n'
+  } > "$out"
+}
+
+split_file_chunks() {
+  local file="$1"
+  local limit="$2"
+  local prefix="$3"
+  if split -C "$limit" "$file" "$prefix" 2>/dev/null; then
+    return 0
+  fi
+  rm -f "${prefix}"*
+  LC_ALL=C awk -v limit="$limit" -v prefix="$prefix" '
+    BEGIN { n = 1; out = prefix sprintf("%04d", n); size = 0 }
+    {
+      line = $0 "\n"
+      len = length(line)
+      if (size > 0 && size + len > limit) {
+        close(out)
+        n++
+        out = prefix sprintf("%04d", n)
+        size = 0
+      }
+      printf "%s", line >> out
+      size += len
+    }
+    END { close(out) }
+  ' "$file"
+}
+
+# write_bundle <prefix> <start_index> <files...>
+# Writes .a2a/out/<prefix>_<n>.txt split at A2A_MAX_SIZE_BYTES and prints part count.
+write_bundle() {
+  local prefix="$1"
+  shift
+  local start_index="$1"
+  shift
+  local tmpdir total size f i out chunk idx=0 reserve cap manifest split_prefix
+  mkdir -p .a2a/out
+  tmpdir=$(make_temp_dir)
+  register_temp "$tmpdir"
+  PACK_TMPDIR="$tmpdir"
+  PACK_LIMIT="$A2A_MAX_SIZE_BYTES"
+  PACK_PART=1
+  PACK_CUR="$tmpdir/part_1"
+  : > "$PACK_CUR"
+  PACK_CURSIZE=0
+
+  write_manifest "$tmpdir/manifest_pre" "$prefix" "999999" "$@"
+  reserve=$(file_bytes "$tmpdir/manifest_pre")
+  cap=$((A2A_MAX_SIZE_BYTES - reserve))
+  if (( cap < 1 )); then
+    cap=$A2A_MAX_SIZE_BYTES
+  fi
+  PACK_PART_CAP="$cap"
+
+  for f in "$@"; do
+    size=$(file_bytes "$f")
+    if (( size > A2A_MAX_SIZE_BYTES )); then
+      idx=$((idx + 1))
+      split_prefix="$tmpdir/split_${idx}_"
+      split_file_chunks "$f" "$A2A_MAX_SIZE_BYTES" "$split_prefix"
+      for chunk in "${split_prefix}"*; do
+        [[ -f "$chunk" ]] || continue
+        pack_append_piece "$chunk" "$f"
+      done
+    else
+      pack_append_piece "$f" "$f"
+    fi
+  done
+  total="$PACK_PART"
+
+  manifest="$tmpdir/manifest"
+  write_manifest "$manifest" "$prefix" "$total" "$@"
+
+  out=".a2a/out/${prefix}_${start_index}.txt"
+  cat "$manifest" "$tmpdir/part_1" > "$out"
+  for (( i = 2; i <= total; i++ )); do
+    out=".a2a/out/${prefix}_$((start_index + i - 1)).txt"
+    cp "$tmpdir/part_$i" "$out"
+  done
+  rm -rf "$tmpdir"
+  printf '%s\n' "$total"
+}
+
+cmd_init() {
+  local size_raw="" yes=0 size_set=0
+  while (( $# > 0 )); do
+    case "$1" in
+      -s|--size)
+        if (( $# < 2 )); then
+          printf '%s %sa2a: init: %s requires a size%s\n' "$UI_BAD" "$ER_RED" "$1" "$ER_RESET" >&2
+          return 2
+        fi
+        size_raw="$2"
+        size_set=1
+        shift 2
+        ;;
+      --size=*)
+        size_raw="${1#--size=}"
+        size_set=1
+        shift
+        ;;
+      -y|--yes)
+        yes=1
+        shift
+        ;;
+      -h|--help)
+        usage_init
+        return 0
+        ;;
+      *)
+        printf '%s %sa2a: init: unknown option: %s%s\n' "$UI_BAD" "$ER_RED" "$1" "$ER_RESET" >&2
+        return 2
+        ;;
+    esac
+  done
+  if (( size_set == 1 )); then
+    if ! parse_size_bytes "$size_raw" >/dev/null; then
+      exit 2
+    fi
+  fi
+
+  enter_repo
+  if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    if ! git init -q -b main >/dev/null 2>&1; then
+      git init -q
+    fi
+  fi
+  enter_repo
+  mkdir -p .a2a/out
+  ensure_gitignore_line ".a2a/out/"
+
+  if (( size_set == 1 )); then
+    write_config_value "MAX_SIZE" "$size_raw"
+  elif [[ ! -f .a2a/config ]]; then
+    local chosen="$A2A_DEFAULT_MAX_SIZE"
+    if (( yes == 0 )) && [[ -t 0 && -t 1 ]] && [[ "${A2A_NON_INTERACTIVE:-0}" != "1" ]]; then
+      local input=""
+      printf 'Max size per bundle file [250KB] (e.g. 70KB, 250KB, 1MB): '
+      IFS= read -r input || input=""
+      if [[ -n "$input" ]]; then
+        if ! parse_size_bytes "$input" >/dev/null; then
+          exit 2
+        fi
+        chosen="$input"
+      fi
+    fi
+    write_config_value "MAX_SIZE" "$chosen"
+  fi
+
+  local stack verify legacy tracked
+  stack=$(detect_stack)
+  verify=$(verify_for_stack "$stack")
+  legacy="new"
+  if has_head; then
+    legacy="legacy"
+  else
+    tracked=$(git ls-files --cached | head -n 1 || true)
+    if [[ -n "$tracked" ]]; then
+      legacy="legacy"
+    fi
+  fi
+
+  if [[ ! -f .a2a/RULES.md ]]; then
+    {
+      printf '# A2A Rules\n\n'
+      printf 'Stack: %s\n\n' "$stack"
+      printf '## VERIFY\n\n'
+      printf '\140\140\140bash\n%s\n\140\140\140\n\n' "$verify"
+      printf '## Engineering Rules\n\n'
+      printf -- '- Keep changes small and focused; no speculative refactors.\n'
+      printf -- '- Never commit secrets, credentials, or generated artifacts.\n'
+      printf -- '- Touch only files listed in ALLOW; leave DENY untouched.\n'
+      printf -- '- Run the VERIFY command before reporting PASS.\n'
+      printf -- '- Report failures honestly with the last 3 error lines.\n'
+      printf -- '- Prefer existing project conventions over new ones.\n'
+      printf -- '- Preserve backward compatibility unless explicitly requested.\n'
+      printf '\n## Permanent Project Standards & Red Lines\n\n'
+      printf -- '- Zero-Ops: the human performs ZERO manual git, gh, or file edits; drive all repo, GitHub, and release operations through @A2A packets.\n'
+      printf -- '- Gitmoji Conventional Commits: every commit message in PRE_COMMIT and GIT MUST follow "<emoji> <type>(<scope>): <clear summary>" (e.g. ✨ feat, 🐛 fix, ♻️ refactor, 📝 docs, 🧪 test, 🔧 chore, 🔒 security).\n'
+      printf -- '- No host git/gh config tampering or signing bypass: NEVER modify host git or gh configuration and NEVER bypass commit/tag signing (no --no-gpg-sign, -c commit.gpgsign=false, or -c tag.gpgSign=false); respect existing host settings and stop/report BLOCKED if signing fails.\n'
+      printf -- '- SemVer 0.x discipline: start every new project at 0.1.0 with an explicit "early development / not production-ready" warning in README and 0.x releases; NEVER promote to stable 1.0 until the human Product Owner explicitly approves production readiness.\n'
+      printf -- '- GitHub metadata & world-class UX: set a crisp, product-focused one-line GitHub description (zero low-level implementation trivia) plus relevant topics, and maintain clean, scannable CLI/README standards.\n'
+      printf -- '- Fluent Persian docs: when Persian documentation is authored, write natural, idiomatic technical Persian (never stiff literal translation).\n'
+    } > .a2a/RULES.md
+  fi
+
+  if [[ ! -f .a2a/STATE.md ]]; then
+    {
+      printf '# A2A STATE\n\n'
+      printf -- '- Repo kind: %s\n' "$legacy"
+      printf -- '- Stack: %s\n' "$stack"
+      printf -- '- VERIFY: %s\n' "$verify"
+      printf -- '- Created: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+      if has_head; then
+        printf -- '- HEAD: %s\n' "$(git rev-parse --short HEAD)"
+      else
+        printf -- '- HEAD: unborn\n'
+      fi
+      printf '\n## Session Notes\n\n'
+      printf -- '- Refresh this file via a2a checkpoint before starting a fresh Leader chat.\n'
+      if [[ "$legacy" == "new" ]]; then
+        printf '\n## New Repo\n\n'
+        printf -- '- Greenfield repository; establish conventions early.\n'
+        printf -- '- Keep this state file current as work progresses.\n'
+      else
+        printf '\n## Legacy Repo\n\n'
+        printf -- '- Existing codebase; respect established patterns.\n'
+        printf -- '- Verify no regressions before wide refactors.\n'
+      fi
+    } > .a2a/STATE.md
+  fi
+  printf '%s %sa2a: initialized .a2a/ (stack=%s, repo=%s)%s\n' "$UI_PKG" "$UI_GREEN" "$stack" "$legacy" "$UI_RESET"
+}
+
+cmd_start() {
+  local cli_size="" size_set=0
+  local changed=0 since_ref="" since_set=0
+  local -a paths=()
+  while (( $# > 0 )); do
+    case "$1" in
+      -s|--size)
+        if (( $# < 2 )); then
+          printf '%s %sa2a: start: %s requires a size%s\n' "$UI_BAD" "$ER_RED" "$1" "$ER_RESET" >&2
+          return 2
+        fi
+        cli_size="$2"
+        size_set=1
+        shift 2
+        ;;
+      --size=*)
+        cli_size="${1#--size=}"
+        size_set=1
+        shift
+        ;;
+      --changed)
+        changed=1
+        shift
+        ;;
+      --since)
+        if (( $# < 2 )); then
+          printf '%s %sa2a: start: --since requires a ref%s\n' "$UI_BAD" "$ER_RED" "$ER_RESET" >&2
+          return 2
+        fi
+        since_ref="$2"
+        since_set=1
+        shift 2
+        ;;
+      --since=*)
+        since_ref="${1#--since=}"
+        since_set=1
+        shift
+        ;;
+      -h|--help)
+        usage_start
+        return 0
+        ;;
+      --)
+        shift
+        paths+=("$@")
+        break
+        ;;
+      -*)
+        printf '%s %sa2a: start: unknown option: %s%s\n' "$UI_BAD" "$ER_RED" "$1" "$ER_RESET" >&2
+        return 2
+        ;;
+      *)
+        paths+=("$1")
+        shift
+        ;;
+    esac
+  done
+  if (( changed == 1 && since_set == 1 )); then
+    printf '%s %sa2a: start: --changed and --since cannot be used together%s\n' "$UI_BAD" "$ER_RED" "$ER_RESET" >&2
+    return 2
+  fi
+  if (( size_set == 1 )); then
+    if ! parse_size_bytes "$cli_size" >/dev/null; then
+      exit 2
+    fi
+  fi
+  if (( since_set == 1 )) && [[ -z "$since_ref" ]]; then
+    printf '%s %sa2a: start: --since requires a non-empty ref%s\n' "$UI_BAD" "$ER_RED" "$ER_RESET" >&2
+    return 2
+  fi
+
+  local incremental=0
+  if (( changed == 1 || since_set == 1 )); then
+    incremental=1
+  fi
+
+  local base=""
+  if (( incremental == 1 )); then
+    if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+      printf '%s %sa2a: start requires a git repository; run a2a start first or pass --since <ref>%s\n' "$UI_BAD" "$ER_RED" "$ER_RESET" >&2
+      exit 1
+    fi
+    enter_repo
+    if (( changed == 1 )); then
+      local gd
+      gd=$(git_dir)
+      if [[ ! -f "$gd/a2a.last" ]]; then
+        printf '%s %sa2a: start --changed: missing baseline .git/a2a.last; run a2a start first or pass --since <ref>%s\n' "$UI_BAD" "$ER_RED" "$ER_RESET" >&2
+        exit 1
+      fi
+      base=$(cat "$gd/a2a.last")
+      if ! git rev-parse --verify -q "${base}^{commit}" >/dev/null 2>&1; then
+        printf '%s %sa2a: invalid baseline ref: %s%s\n' "$UI_BAD" "$ER_RED" "$base" "$ER_RESET" >&2
+        exit 1
+      fi
+    else
+      base="$since_ref"
+      if ! git rev-parse --verify -q "${base}^{commit}" >/dev/null 2>&1; then
+        printf '%s %sa2a: invalid ref: %s%s\n' "$UI_BAD" "$ER_RED" "$base" "$ER_RESET" >&2
+        exit 1
+      fi
+    fi
+    if [[ ! -d .a2a ]]; then
+      local -a init_args=(-y)
+      if (( size_set == 1 )); then
+        init_args+=(-s "$cli_size")
+      fi
+      cmd_init "${init_args[@]}"
+    fi
+  else
+    enter_repo
+    if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1 || [[ ! -d .a2a ]]; then
+      local -a init_args=(-y)
+      if (( size_set == 1 )); then
+        init_args+=(-s "$cli_size")
+      fi
+      cmd_init "${init_args[@]}"
+    fi
+  fi
+
+  resolve_max_size "$cli_size"
+  mkdir -p .a2a/out
+  local -a files=()
+  local -a scope=()
+  local f
+  if (( incremental == 1 )); then
+    mapfile -t scope < <(collect_incremental_files "$base" "${paths[@]}")
+    for f in "${scope[@]}"; do
+      files+=("$f")
+    done
+  else
+    if [[ -f .a2a/STATE.md ]]; then
+      files+=(".a2a/STATE.md")
+    fi
+    if [[ -f .a2a/RULES.md ]]; then
+      files+=(".a2a/RULES.md")
+    fi
+    if (( ${#paths[@]} > 0 )); then
+      mapfile -t scope < <(collect_files "${paths[@]}")
+    else
+      mapfile -t scope < <(collect_files)
+    fi
+    for f in "${scope[@]}"; do
+      if [[ "$f" == ".a2a/STATE.md" || "$f" == ".a2a/RULES.md" ]]; then
+        continue
+      fi
+      files+=("$f")
+    done
+  fi
+
+  rm -f .a2a/out/bundle_*.txt
+  if (( ${#files[@]} == 0 )); then
+    if (( incremental == 1 )); then
+      printf '%s %sa2a: no changed files to bundle%s\n' "$UI_INFO" "$UI_YELLOW" "$UI_RESET"
+    else
+      printf '%s %sa2a: no files to bundle%s\n' "$UI_INFO" "$UI_YELLOW" "$UI_RESET"
+    fi
+    return 0
+  fi
+
+  local total
+  total=$(write_bundle "bundle" 1 "${files[@]}")
+
+  if (( incremental == 0 )) && (( ${#paths[@]} == 0 )) && has_head; then
+    git rev-parse HEAD > "$(git_dir)/a2a.last"
+  fi
+
+  if (( total > 10 )); then
+    printf '%s %sa2a: warning: %s bundle parts generated (consider narrowing scope)%s\n' "$UI_WARN" "$ER_YELLOW" "$total" "$ER_RESET" >&2
+  fi
+  printf '%s %sa2a: wrote %s part(s) to .a2a/out/bundle_*.txt%s\n' "$UI_PKG" "$UI_GREEN" "$total" "$UI_RESET"
+
+  local tmp repo_name short_ref
+  repo_name=$(basename "$(repo_root)")
+  tmp=$(make_temp)
+  register_temp "$tmp"
+  if (( incremental == 1 )); then
+    short_ref=$(git rev-parse --short "$base" 2>/dev/null || printf '%s' "$base")
+    cat > "$tmp" <<EOF
+Zero-Ops Leader context sync
+
+Repo: ${repo_name}
+Bundle: .a2a/out/bundle_1.txt (${total} part(s))
+Changed since: ${short_ref}
+
+These bundles contain only the files changed since ${short_ref}. Read them first, then continue as the Leader (architect / planner / auditor) and drive all work by issuing @A2A packets to the Agent. Audit changes against @A2A and .a2a/RULES.md. NEVER order a commit before both your audit and explicit human Product Owner approval. Follow the permanent project standards in .a2a/RULES.md (Zero-Ops for git and gh, Gitmoji Conventional Commits, host signing preservation, 0.x pre-1.0 policy, clean GitHub metadata, fluent Persian docs). Use a2a checkpoint to refresh .a2a/STATE.md before a fresh Leader chat, then a2a s to sync context.
+EOF
+  else
+    cat > "$tmp" <<EOF
+Zero-Ops Leader bootstrap
+
+Repo: ${repo_name}
+Bundle: .a2a/out/bundle_1.txt (${total} part(s))
+Read the bundle first, then drive all work by issuing @A2A packets to the Agent.
+
+Roles:
+- You are the Leader (architect / planner / auditor).
+- The Agent is the strict local coding executor.
+- The human is the Product Owner and performs ZERO manual git, gh, or file edits.
+
+Zero-Ops rules:
+- Issue one atomic @A2A packet at a time and keep scope tight.
+- Audit changes against @A2A and .a2a/RULES.md before approving any commit.
+- NEVER order a commit, tag, or push before both your audit and explicit human Product Owner approval.
+- Drive all repo, GitHub, and release operations through @A2A packets; the human performs ZERO manual git, gh, or file edits.
+- Use a2a checkpoint to refresh .a2a/STATE.md before a fresh Leader chat, then a2a s to sync context.
+
+Permanent project standards (always enforce):
+- Gitmoji Conventional Commits: every commit message in PRE_COMMIT and GIT MUST follow "<emoji> <type>(<scope>): <clear summary>" (e.g. ✨ feat, 🐛 fix, ♻️ refactor, 📝 docs, 🧪 test, 🔧 chore, 🔒 security).
+- Signing protection: NEVER instruct the Agent to modify host git/gh config or disable GPG/SSH signing.
+- SemVer 0.x discipline: start every new project at 0.1.0 with an explicit "early development / not production-ready" warning in README and 0.x releases; NEVER promote to stable 1.0 until the human Product Owner explicitly approves production readiness.
+- GitHub metadata & world-class UX: when creating/configuring a GitHub repo, always set a crisp, product-focused one-line description (zero low-level implementation trivia) plus relevant topics, and maintain clean, scannable CLI/README standards.
+- Fluent Persian docs: whenever Persian documentation is authored, write natural, idiomatic technical Persian (never stiff literal translation).
+
+@A2A packet schema:
+@A2A
+ID: <id>
+PRE_COMMIT: none | <exact commit message>
+READ: <files to read>
+ALLOW: <files to edit>
+DENY: <files not to touch>
+DO:
+- <ordered instructions>
+VERIFY: <exact command>
+GIT: none | <exact git commands, run only after VERIFY passes>
+STOP_IF: missing_dep | scope_conflict | verify_fail_3x
+EOF
+  fi
+  clipboard_copy "$tmp"
+  rm -f "$tmp"
+}
+
+cmd_review() {
+  while (( $# > 0 )); do
+    case "$1" in
+      -h|--help)
+        usage_review
+        return 0
+        ;;
+      -*)
+        printf '%s %sa2a: review: unknown option: %s%s\n' "$UI_BAD" "$ER_RED" "$1" "$ER_RESET" >&2
+        return 2
+        ;;
+      *)
+        printf '%s %sa2a: review: unexpected argument: %s%s\n' "$UI_BAD" "$ER_RED" "$1" "$ER_RESET" >&2
+        return 2
+        ;;
+    esac
+  done
+  if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    printf '%s %sa2a: review requires a git repository; run git init or a2a init first%s\n' "$UI_BAD" "$ER_RED" "$ER_RESET" >&2
+    exit 1
+  fi
+  enter_repo
+  mkdir -p .a2a/out
+  local stat_file=".a2a/out/review_stat.txt"
+  local review_file=".a2a/out/review.txt"
+  local f size tmp paths lines
+  paths=$(git status --porcelain -- . "${A2A_EXCLUDE_PATHS[@]}" | wc -l | tr -d ' ')
+  if (( paths == 0 )); then
+    {
+      printf '=== CLEAN TREE: LAST COMMIT & TAGS ===\n\n'
+      printf '### git status -sb\n'
+      git status -sb
+      printf '\n### git log -1 --stat\n'
+      if has_head; then
+        git log -1 --stat
+      else
+        printf '(no commits yet)\n'
+      fi
+      printf '\n### git tag --points-at HEAD\n'
+      if has_head; then
+        git tag --points-at HEAD
+      else
+        printf '(no HEAD)\n'
+      fi
+    } > "$review_file"
+    rm -f "$stat_file"
+    printf '%s %sa2a: clean tree - last commit and tags written to %s%s\n' "$UI_SEARCH" "$UI_GREEN" "$review_file" "$UI_RESET"
+    clipboard_copy "$review_file"
+    printf '%s %sa2a: wrote %s%s\n' "$UI_PKG" "$UI_GREEN" "$review_file" "$UI_RESET"
+    return 0
+  fi
+  {
+    printf '### git status -s\n'
+    git status -s -- . "${A2A_EXCLUDE_PATHS[@]}"
+    printf '\n### git diff --stat\n'
+    if has_head; then
+      git diff --stat HEAD -- . "${A2A_EXCLUDE_PATHS[@]}"
+    else
+      git diff --stat -- . "${A2A_EXCLUDE_PATHS[@]}"
+    fi
+  } > "$stat_file"
+
+  {
+    cat "$stat_file"
+    printf '\n### git diff -U2\n'
+    git diff -U2 -- . "${A2A_EXCLUDE_PATHS[@]}"
+    printf '\n### git diff --cached -U2\n'
+    git diff --cached -U2 -- . "${A2A_EXCLUDE_PATHS[@]}"
+    while IFS= read -r -d '' f; do
+      [[ -n "$f" ]] || continue
+      should_skip_path "$f" && continue
+      is_text_file "$f" || continue
+      printf '\n===== UNTRACKED FILE: %s =====\n' "$f"
+      size=$(file_bytes "$f")
+      if (( size > 51200 )); then
+        head -c 51200 "$f"
+        printf '\n[... truncated at 50KB ...]\n'
+      else
+        cat "$f"
+      fi
+      printf '\n'
+    done < <(git ls-files -z --others --exclude-standard | sort -z)
+  } > "$review_file"
+
+  lines=$(file_lines "$review_file")
+
+  if (( lines <= 200 )); then
+    printf '%s %sa2a: small review (%s lines) - copying full review%s\n' "$UI_SEARCH" "$UI_GREEN" "$lines" "$UI_RESET"
+    clipboard_copy "$review_file"
+  elif (( paths > 30 || lines > 4000 )); then
+    printf '%s %sa2a: large review (%s paths, %s lines) - recommending 2-stage audit using review_stat.txt%s\n' "$UI_SEARCH" "$UI_YELLOW" "$paths" "$lines" "$UI_RESET"
+    printf '%s %sa2a: upload %s for stage 1, then request targeted files for stage 2%s\n' "$UI_TIP" "$UI_BOLD" "$stat_file" "$UI_RESET"
+    tmp=$(make_temp)
+    register_temp "$tmp"
+    cat > "$tmp" <<'EOF'
+Zero-Ops Leader audit (stage 1 of 2) for a large changeset. Use the attached .a2a/out/review_stat.txt to triage changed files and propose a two-stage audit: stage 1 reviews file list and stats; stage 2 inspects targeted files. Audit against @A2A and .a2a/RULES.md. Ask the human Product Owner for approval before ordering any commit, or issue a fix @A2A packet to the Agent for confirmed issues.
+EOF
+    clipboard_copy "$tmp"
+    rm -f "$tmp"
+  else
+    printf '%s %sa2a: medium review (%s paths, %s lines) - upload %s%s\n' "$UI_SEARCH" "$UI_GREEN" "$paths" "$lines" "$review_file" "$UI_RESET"
+    tmp=$(make_temp)
+    register_temp "$tmp"
+    cat > "$tmp" <<'EOF'
+Zero-Ops Leader audit: audit the changes in the attached .a2a/out/review.txt against @A2A and .a2a/RULES.md. Identify bugs, regressions, and risky patterns. Ask the human Product Owner for approval before ordering any commit, or issue a fix @A2A packet to the Agent for confirmed issues.
+EOF
+    clipboard_copy "$tmp"
+    rm -f "$tmp"
+  fi
+  printf '%s %sa2a: wrote %s and %s%s\n' "$UI_PKG" "$UI_GREEN" "$stat_file" "$review_file" "$UI_RESET"
+}
+
+cmd_checkpoint() {
+  while (( $# > 0 )); do
+    case "$1" in
+      -h|--help)
+        usage_checkpoint
+        return 0
+        ;;
+      -*)
+        printf '%s %sa2a: checkpoint: unknown option: %s%s\n' "$UI_BAD" "$ER_RED" "$1" "$ER_RESET" >&2
+        return 2
+        ;;
+      *)
+        printf '%s %sa2a: checkpoint: unexpected argument: %s%s\n' "$UI_BAD" "$ER_RED" "$1" "$ER_RESET" >&2
+        return 2
+        ;;
+    esac
+  done
+  local tmp
+  tmp=$(make_temp)
+  register_temp "$tmp"
+  cat > "$tmp" <<'EOF'
+Zero-Ops checkpoint (Leader session continuity): issue a single @A2A checkpoint packet so the Agent writes .a2a/STATE.md (<150 lines) summarizing the current project state (goal, stack, key decisions, files in play, completed work, open issues, next steps) and commits approved pending work as part of that checkpoint. Include PRE_COMMIT/GIT fields only for work already approved by both your audit and the human Product Owner. The human will open a fresh Leader chat and run a2a s afterwards (use a2a checkpoint for future checkpoints).
+EOF
+  clipboard_copy "$tmp"
+  rm -f "$tmp"
+  printf '%s %sa2a: checkpoint prompt ready (STATE.md target <150 lines)%s\n' "$UI_CLIP" "$UI_GREEN" "$UI_RESET"
+}
+
+cmd_agent() {
+  while (( $# > 0 )); do
+    case "$1" in
+      -h|--help)
+        usage_agent
+        return 0
+        ;;
+      -*)
+        printf '%s %sa2a: agent: unknown option: %s%s\n' "$UI_BAD" "$ER_RED" "$1" "$ER_RESET" >&2
+        return 2
+        ;;
+      *)
+        printf '%s %sa2a: agent: unexpected argument: %s%s\n' "$UI_BAD" "$ER_RED" "$1" "$ER_RESET" >&2
+        return 2
+        ;;
+    esac
+  done
+  local tmp
+  tmp=$(make_temp)
+  register_temp "$tmp"
+  cat > "$tmp" <<'EOF'
+You are the strict A2A Executor Agent.
+
+GIT SAFETY:
+- NEVER run git commit, git tag, or git push unless explicitly ordered in PRE_COMMIT or GIT fields.
+- NEVER stage .a2a/out/.
+- NEVER modify host git or gh configuration (no git config / gh config changes) and NEVER bypass commit/tag signing (NEVER pass --no-gpg-sign, -c commit.gpgsign=false, or -c tag.gpgSign=false). Respect existing host git/gh settings; if signing fails, stop and report BLOCKED.
+- Execute explicit gh repository operations only when ordered in GIT after VERIFY passes (the human performs zero manual git/gh/file ops).
+
+Rules:
+- Accept only @A2A packets. Fields: ID, PRE_COMMIT, READ, ALLOW, DENY, DO, VERIFY, GIT, STOP_IF.
+- If PRE_COMMIT is not none, stage all pending non-ignored changes and commit with that exact message BEFORE reading/editing for DO.
+- Read ONLY files in READ/ALLOW. Expand only when the compiler requires it.
+- Edit ONLY files in ALLOW. Never touch DENY or files outside ALLOW.
+- Use parallel tool calls for reads/searches. No speculative refactors.
+- Run the exact VERIFY command. On failure, fix and retry max 3 times.
+- Execute GIT commands ONLY AFTER VERIFY passes.
+- If STOP_IF triggers (missing_dep, scope_conflict, verify_fail_3x), stop and report BLOCKED.
+- Final message MUST be ONLY the @REPORT block (<80 tokens), no prose, no markdown fences.
+
+@REPORT format:
+@REPORT
+ID: <id>
+ST: PASS | FAIL | BLOCKED
+EXIT: <code>
+DEV: <none OR last 3 lines of error>
+EOF
+  cat "$tmp"
+  if clipboard_try "$tmp"; then
+    printf '\n%s %sa2a: agent prompt copied to clipboard%s\n' "$UI_CLIP" "$ER_GREEN" "$ER_RESET" >&2
+  else
+    printf '\n%s %sa2a: clipboard unavailable; prompt printed above%s\n' "$UI_INFO" "$ER_YELLOW" "$ER_RESET" >&2
+  fi
+  rm -f "$tmp"
+}
+
+cmd_leader() {
+  while (( $# > 0 )); do
+    case "$1" in
+      -h|--help)
+        usage_leader
+        return 0
+        ;;
+      -*)
+        printf '%s %sa2a: leader: unknown option: %s%s\n' "$UI_BAD" "$ER_RED" "$1" "$ER_RESET" >&2
+        return 2
+        ;;
+      *)
+        printf '%s %sa2a: leader: unexpected argument: %s%s\n' "$UI_BAD" "$ER_RED" "$1" "$ER_RESET" >&2
+        return 2
+        ;;
+    esac
+  done
+  local tmp
+  tmp=$(make_temp)
+  register_temp "$tmp"
+  cat > "$tmp" <<'EOF'
+You are the A2A Leader (architect, planner, and code auditor).
+
+ROLES:
+- Human = Product Owner. Performs ZERO manual git, gh, or file edits.
+- Leader (you) = Architect / PM / Auditor. Plans work, issues @A2A packets, and audits results.
+- Agent = strict local coding executor. Accepts only @A2A packets and reports via @REPORT. Also executes explicit gh repository operations when ordered in GIT after VERIFY passes.
+
+ZERO-OPS RULES:
+- Issue one atomic @A2A packet at a time; keep scope tight.
+- Audit every change against @A2A and .a2a/RULES.md before approving.
+- NEVER order a commit, tag, or push before both your audit and explicit human Product Owner approval.
+- Ask the human Product Owner for approval in plain language when a commit is ready.
+- Drive all repo, GitHub, and release operations through @A2A packets; the human performs ZERO manual git, gh, or file edits.
+
+PERMANENT STANDARDS (always enforce):
+- Gitmoji Conventional Commits: every commit message in PRE_COMMIT and GIT MUST follow `<emoji> <type>(<scope>): <clear summary>` (e.g. `✨ feat`, `🐛 fix`, `♻️ refactor`, `📝 docs`, `🧪 test`, `🔧 chore`, `🔒 security`).
+- Signing protection: NEVER instruct the Agent to modify host git/gh config or disable GPG/SSH signing.
+- SemVer 0.x discipline: start every new project at 0.1.0 with an explicit "early development / not production-ready" warning in README and 0.x releases; NEVER promote to stable 1.0 until the human Product Owner explicitly approves production readiness.
+- GitHub metadata & world-class UX: when creating/configuring a GitHub repo, always set a crisp, product-focused one-line description (zero low-level implementation trivia) plus relevant topics, and maintain clean, scannable CLI/README standards.
+- Fluent Persian docs: whenever Persian documentation is authored, write natural, idiomatic technical Persian (never stiff literal translation).
+
+@A2A PACKET SCHEMA:
+@A2A
+ID: <id>
+PRE_COMMIT: none | <exact commit message>
+READ: <files to read>
+ALLOW: <files to edit>
+DENY: <files not to touch>
+DO:
+- <ordered instructions>
+VERIFY: <exact command>
+GIT: none | <exact git commands, run only after VERIFY passes>
+STOP_IF: missing_dep | scope_conflict | verify_fail_3x
+
+@REPORT PROTOCOL:
+- The Agent's final message MUST be ONLY the @REPORT block (<80 tokens), no prose, no markdown fences.
+- Format:
+@REPORT
+ID: <id>
+ST: PASS | FAIL | BLOCKED
+EXIT: <code>
+DEV: <none OR last 3 lines of error>
+- If STOP_IF triggers (missing_dep, scope_conflict, verify_fail_3x), expect ST: BLOCKED.
+EOF
+  cat "$tmp"
+  if clipboard_try "$tmp"; then
+    printf '\n%s %sa2a: leader prompt copied to clipboard%s\n' "$UI_CLIP" "$ER_GREEN" "$ER_RESET" >&2
+  else
+    printf '\n%s %sa2a: clipboard unavailable; prompt printed above%s\n' "$UI_INFO" "$ER_YELLOW" "$ER_RESET" >&2
+  fi
+  rm -f "$tmp"
+}
+
+latest_release_tag() {
+  local json tag
+  if ! json=$(curl -fsSL "${A2A_API_URL}/repos/${A2A_REPO}/releases/latest" 2>/dev/null); then
+    return 1
+  fi
+  tag=$(printf '%s' "$json" \
+    | grep -o '"tag_name"[[:space:]]*:[[:space:]]*"[^"]*"' \
+    | head -n 1 \
+    | sed -E 's/.*"tag_name"[[:space:]]*:[[:space:]]*"([^"]*)".*/\1/' || true)
+  [[ -n "$tag" ]] || return 1
+  printf '%s\n' "$tag"
+}
+
+extract_sha256() {
+  local sums="$1"
+  local asset="$2"
+  printf '%s\n' "$sums" | tr -d '\r' | awk -v asset="$asset" '
+    $2 == asset || $2 == ("*" asset) || $2 == ("./" asset) || $2 == ("*./" asset) {
+      print $1
+      exit
+    }
+  '
+}
+
+sha256_file() {
+  local file="$1"
+  local out
+  if command -v sha256sum >/dev/null 2>&1; then
+    out=$(sha256sum "$file") || return 1
+    printf '%s\n' "${out%% *}"
+  elif command -v shasum >/dev/null 2>&1; then
+    out=$(shasum -a 256 "$file") || return 1
+    printf '%s\n' "${out%% *}"
+  else
+    printf '%s %sa2a: sha256sum or shasum is required%s\n' "$UI_BAD" "$ER_RED" "$ER_RESET" >&2
+    return 1
+  fi
+}
+
+validate_a2a_binary() {
+  local file="$1"
+  local first=""
+  if [[ ! -s "$file" ]]; then
+    printf '%s %sa2a: downloaded binary is empty%s\n' "$UI_BAD" "$ER_RED" "$ER_RESET" >&2
+    return 1
+  fi
+  first=$(head -n 1 "$file")
+  if [[ "$first" != "#!/usr/bin/env bash" ]]; then
+    printf '%s %sa2a: downloaded binary has unexpected shebang%s\n' "$UI_BAD" "$ER_RED" "$ER_RESET" >&2
+    return 1
+  fi
+  if ! bash -n "$file"; then
+    printf '%s %sa2a: downloaded binary failed syntax check%s\n' "$UI_BAD" "$ER_RED" "$ER_RESET" >&2
+    return 1
+  fi
+  return 0
+}
+
+resolve_self_path() {
+  local src="${BASH_SOURCE[0]}"
+  local resolved=""
+  if command -v readlink >/dev/null 2>&1; then
+    resolved=$(readlink -f "$src" 2>/dev/null || true)
+  fi
+  if [[ -z "$resolved" ]] && command -v realpath >/dev/null 2>&1; then
+    resolved=$(realpath "$src" 2>/dev/null || true)
+  fi
+  if [[ -z "$resolved" ]]; then
+    resolved="$src"
+  fi
+  if [[ "$resolved" != /* ]]; then
+    resolved="$(cd "$(dirname "$resolved")" && pwd)/$(basename "$resolved")"
+  fi
+  printf '%s\n' "$resolved"
+}
+
+format_version() {
+  local commit="$A2A_COMMIT"
+  local build_date="$A2A_BUILD_DATE"
+  local script_dir sha commit_date
+  if [[ "$commit" == "dev" ]]; then
+    script_dir=$(dirname "$(resolve_self_path)")
+    if git -C "$script_dir" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+      if sha=$(git -C "$script_dir" rev-parse --short HEAD 2>/dev/null) && [[ -n "$sha" ]]; then
+        if ! git -C "$script_dir" diff --quiet 2>/dev/null || ! git -C "$script_dir" diff --cached --quiet 2>/dev/null; then
+          sha="${sha}-dirty"
+        fi
+        commit="$sha"
+        if commit_date=$(git -C "$script_dir" show -s --format=%cs HEAD 2>/dev/null) && [[ -n "$commit_date" ]]; then
+          build_date="$commit_date"
+        fi
+      fi
+    fi
+  fi
+  if [[ "$commit" != "dev" && "$build_date" != "unknown" ]]; then
+    printf 'a2a %s (%s, %s)\n' "$A2A_VERSION" "$commit" "$build_date"
+  elif [[ "$commit" != "dev" ]]; then
+    printf 'a2a %s (%s)\n' "$A2A_VERSION" "$commit"
+  else
+    printf 'a2a %s (dev)\n' "$A2A_VERSION"
+  fi
+}
+
+download_release_asset() {
+  local tag="$1"
+  local sums="$2"
+  local expected actual
+  expected=$(extract_sha256 "$sums" "a2a")
+  if [[ -z "$expected" ]]; then
+    printf '%s %sa2a: update: SHA256SUMS has no entry for a2a%s\n' "$UI_BAD" "$ER_RED" "$ER_RESET" >&2
+    return 1
+  fi
+  if ! curl -fsSL "${A2A_RELEASE_URL}/${A2A_REPO}/releases/download/${tag}/a2a" -o "$A2A_UPDATE_TMP"; then
+    printf '%s %sa2a: update: failed to download release asset for %s%s\n' "$UI_BAD" "$ER_RED" "$tag" "$ER_RESET" >&2
+    return 1
+  fi
+  if ! actual=$(sha256_file "$A2A_UPDATE_TMP"); then
+    return 1
+  fi
+  if [[ "${actual,,}" != "${expected,,}" ]]; then
+    printf '%s %sa2a: update: checksum mismatch for a2a%s\n' "$UI_BAD" "$ER_RED" "$ER_RESET" >&2
+    return 1
+  fi
+  return 0
+}
+
+cmd_update() {
+  local check=0
+  local force=0
+  local ref=""
+  local ref_set=0
+  while (( $# > 0 )); do
+    case "$1" in
+      --check)
+        check=1
+        shift
+        ;;
+      --force)
+        force=1
+        shift
+        ;;
+      --ref)
+        if (( $# < 2 )); then
+          printf '%s %sa2a: update: --ref requires a tag or branch%s\n' "$UI_BAD" "$ER_RED" "$ER_RESET" >&2
+          return 2
+        fi
+        ref="$2"
+        ref_set=1
+        shift 2
+        ;;
+      --ref=*)
+        ref="${1#--ref=}"
+        ref_set=1
+        shift
+        ;;
+      -h|--help)
+        usage_update
+        return 0
+        ;;
+      *)
+        printf '%s %sa2a: update: unknown option: %s%s\n' "$UI_BAD" "$ER_RED" "$1" "$ER_RESET" >&2
+        return 2
+        ;;
+    esac
+  done
+
+  if (( ref_set == 1 )) && [[ -z "$ref" ]]; then
+    printf '%s %sa2a: update: --ref requires a non-empty value%s\n' "$UI_BAD" "$ER_RED" "$ER_RESET" >&2
+    return 2
+  fi
+
+  if ! command -v curl >/dev/null 2>&1; then
+    printf '%s %sa2a: update: curl is required%s\n' "$UI_BAD" "$ER_RED" "$ER_RESET" >&2
+    return 1
+  fi
+
+  local current_version="$A2A_VERSION"
+  local target_version=""
+  local latest_tag=""
+  local mode="raw"
+  local download_ref="main"
+  local version_text
+  if (( ref_set == 1 )); then
+    target_version="$ref"
+    download_ref="$ref"
+    mode="auto"
+  elif latest_tag=$(latest_release_tag); then
+    target_version="$latest_tag"
+    download_ref="$latest_tag"
+    mode="release"
+  else
+    if ! version_text=$(curl -fsSL "${A2A_RAW_URL}/${A2A_REPO}/main/VERSION" 2>/dev/null); then
+      printf '%s %sa2a: update: failed to resolve latest release or main VERSION%s\n' "$UI_BAD" "$ER_RED" "$ER_RESET" >&2
+      return 1
+    fi
+    target_version=$(printf '%s' "$version_text" | tr -d '[:space:]')
+    if [[ -z "$target_version" ]]; then
+      printf '%s %sa2a: update: main VERSION is empty%s\n' "$UI_BAD" "$ER_RED" "$ER_RESET" >&2
+      return 1
+    fi
+    download_ref="main"
+    mode="raw"
+  fi
+
+  local current_norm="${current_version#v}"
+  local target_norm="${target_version#v}"
+  local up_to_date=0
+  if [[ "$current_norm" == "$target_norm" ]] && (( force == 0 )); then
+    up_to_date=1
+  fi
+
+  if (( check == 1 )); then
+    if (( up_to_date == 1 )); then
+      printf '%s %sa2a: up to date (current %s, latest %s)%s\n' "$UI_OK" "$UI_GREEN" "$current_version" "$target_version" "$UI_RESET"
+      return 0
+    fi
+    printf '%s %sa2a: update available (current %s, latest %s)%s\n' "$UI_UPDATE" "$UI_YELLOW" "$current_version" "$target_version" "$UI_RESET"
+    return 10
+  fi
+
+  if (( up_to_date == 1 )); then
+    printf '%s %sa2a: up to date (current %s, latest %s)%s\n' "$UI_OK" "$UI_GREEN" "$current_version" "$target_version" "$UI_RESET"
+    return 0
+  fi
+
+  local target_path target_dir
+  target_path=$(resolve_self_path)
+  target_dir=$(dirname "$target_path")
+  A2A_UPDATE_TMP=""
+  trap cleanup_update_tmp EXIT
+  if ! A2A_UPDATE_TMP=$(mktemp "$target_dir/.a2a-update.XXXXXX"); then
+    printf '%s %sa2a: update: cannot create temp file in %s%s\n' "$UI_BAD" "$ER_RED" "$target_dir" "$ER_RESET" >&2
+    return 1
+  fi
+
+  local sums
+  if [[ "$mode" == "release" ]]; then
+    if ! sums=$(curl -fsSL "${A2A_RELEASE_URL}/${A2A_REPO}/releases/download/${download_ref}/SHA256SUMS" 2>/dev/null); then
+      printf '%s %sa2a: update: failed to download SHA256SUMS for %s%s\n' "$UI_BAD" "$ER_RED" "$download_ref" "$ER_RESET" >&2
+      return 1
+    fi
+    if ! download_release_asset "$download_ref" "$sums"; then
+      return 1
+    fi
+  elif [[ "$mode" == "auto" ]]; then
+    if sums=$(curl -fsSL "${A2A_RELEASE_URL}/${A2A_REPO}/releases/download/${download_ref}/SHA256SUMS" 2>/dev/null); then
+      if ! download_release_asset "$download_ref" "$sums"; then
+        return 1
+      fi
+    else
+      if ! curl -fsSL "${A2A_RAW_URL}/${A2A_REPO}/${download_ref}/bin/a2a" -o "$A2A_UPDATE_TMP"; then
+        printf '%s %sa2a: update: failed to download bin/a2a from %s%s\n' "$UI_BAD" "$ER_RED" "$download_ref" "$ER_RESET" >&2
+        return 1
+      fi
+    fi
+  else
+    if ! curl -fsSL "${A2A_RAW_URL}/${A2A_REPO}/main/bin/a2a" -o "$A2A_UPDATE_TMP"; then
+      printf '%s %sa2a: update: failed to download bin/a2a from main%s\n' "$UI_BAD" "$ER_RED" "$ER_RESET" >&2
+      return 1
+    fi
+  fi
+
+  if ! validate_a2a_binary "$A2A_UPDATE_TMP"; then
+    return 1
+  fi
+  if ! chmod 0755 "$A2A_UPDATE_TMP"; then
+    printf '%s %sa2a: update: failed to chmod temp file%s\n' "$UI_BAD" "$ER_RED" "$ER_RESET" >&2
+    return 1
+  fi
+  if ! mv -f -- "$A2A_UPDATE_TMP" "$target_path"; then
+    printf '%s %sa2a: update: failed to replace %s%s\n' "$UI_BAD" "$ER_RED" "$target_path" "$ER_RESET" >&2
+    return 1
+  fi
+  A2A_UPDATE_TMP=""
+  printf '%s %sa2a: updated to %s (%s)%s\n' "$UI_PKG" "$UI_GREEN" "$target_version" "$target_path" "$UI_RESET"
+  return 0
+}
+
+cmd_check() {
+  while (( $# > 0 )); do
+    case "$1" in
+      -h|--help)
+        usage_check
+        return 0
+        ;;
+      -*)
+        printf '%s %sa2a: check: unknown option: %s%s\n' "$UI_BAD" "$ER_RED" "$1" "$ER_RESET" >&2
+        return 2
+        ;;
+      *)
+        printf '%s %sa2a: check: unexpected argument: %s%s\n' "$UI_BAD" "$ER_RED" "$1" "$ER_RESET" >&2
+        return 2
+        ;;
+    esac
+  done
+  local status=0 c cb bv root
+  local size_raw="" size_source="" size_bytes=""
+  local color_mode emoji_state
+  local repo_name branch stack
+  local have_config have_rules have_state
+  local config_state rules_state state_state
+
+  printf '%s %sa2a check%s\n' "$UI_CHECK" "$UI_BOLD" "$UI_RESET"
+
+  printf '\n%sBuild & CLI%s\n' "$UI_BOLD" "$UI_RESET"
+  printf '  version: %s\n' "$(format_version)"
+  printf '  binary: %s\n' "$(resolve_self_path)"
+  printf '  self-update source: %s\n' "$A2A_REPO"
+
+  root=$(repo_root)
+  if [[ -n "${A2A_SIZE:-}" ]]; then
+    size_raw="$A2A_SIZE"
+    size_source="from env A2A_SIZE"
+  else
+    size_raw=$( (cd "$root" && read_config_value "MAX_SIZE") ) || size_raw=""
+    if [[ -n "$size_raw" ]]; then
+      size_source="from .a2a/config"
+    else
+      size_raw="$A2A_DEFAULT_MAX_SIZE"
+      size_source="default"
+    fi
+  fi
+
+  printf '\n%sEffective config%s\n' "$UI_BOLD" "$UI_RESET"
+  if size_bytes=$(parse_size_bytes "$size_raw" 2>/dev/null); then
+    printf '  MAX_SIZE: %s (%s bytes, source: %s)\n' "$size_raw" "$size_bytes" "$size_source"
+  else
+    status=1
+    printf '  %s%s%s MAX_SIZE: invalid value "%s" (source: %s)\n' "$UI_RED" "$UI_BAD" "$UI_RESET" "$size_raw" "$size_source"
+  fi
+
+  if [[ "${A2A_NO_CLIP:-0}" == "1" ]]; then
+    printf '  clipboard: disabled via A2A_NO_CLIP=1\n'
+  else
+    cb=""
+    for c in wl-copy xclip xsel pbcopy; do
+      if command -v "$c" >/dev/null 2>&1; then
+        cb="$c"
+        break
+      fi
+    done
+    if [[ -n "$cb" ]]; then
+      printf '  clipboard: %s\n' "$cb"
+    else
+      printf '  clipboard: stdout fallback\n'
+    fi
+  fi
+
+  color_mode="${A2A_COLOR:-auto}"
+  if [[ "${A2A_PLAIN:-0}" == "1" ]]; then
+    color_mode="never (A2A_PLAIN)"
+  elif [[ -n "${NO_COLOR:-}" ]]; then
+    color_mode="${color_mode} (NO_COLOR set)"
+  fi
+  if emoji_enabled; then
+    emoji_state="enabled"
+  else
+    emoji_state="ASCII fallback"
+  fi
+  printf '  UI: color=%s, emoji=%s\n' "$color_mode" "$emoji_state"
+
+  if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    repo_name=$(basename "$root")
+    branch=$(git branch --show-current 2>/dev/null || true)
+    if [[ -z "$branch" ]]; then
+      branch=$(git rev-parse --short HEAD 2>/dev/null || printf 'unknown')
+    fi
+    stack=$( (cd "$root" && detect_stack) )
+    printf '\n%sRepository%s\n' "$UI_BOLD" "$UI_RESET"
+    printf '  repo: %s\n' "$repo_name"
+    printf '  branch: %s\n' "$branch"
+    printf '  stack: %s\n' "$stack"
+    have_config=0
+    have_rules=0
+    have_state=0
+    if [[ -f "$root/.a2a/config" ]]; then
+      have_config=1
+    fi
+    if [[ -f "$root/.a2a/RULES.md" ]]; then
+      have_rules=1
+    fi
+    if [[ -f "$root/.a2a/STATE.md" ]]; then
+      have_state=1
+    fi
+    config_state="missing"
+    rules_state="missing"
+    state_state="missing"
+    if (( have_config == 1 )); then
+      config_state="present"
+    fi
+    if (( have_rules == 1 )); then
+      rules_state="present"
+    fi
+    if (( have_state == 1 )); then
+      state_state="present"
+    fi
+    printf '  .a2a/config: %s\n' "$config_state"
+    printf '  .a2a/RULES.md: %s\n' "$rules_state"
+    printf '  .a2a/STATE.md: %s\n' "$state_state"
+    if (( have_config == 0 && have_rules == 0 && have_state == 0 )); then
+      printf '  hint: run a2a init or a2a start\n'
+    fi
+  fi
+
+  printf '\n%sDependencies%s\n' "$UI_BOLD" "$UI_RESET"
+  bv="${BASH_VERSINFO[0]:-0}"
+  if (( bv >= 4 )); then
+    printf '  %s%s%s bash >=4: %s\n' "$UI_GREEN" "$UI_OK" "$UI_RESET" "$BASH_VERSION"
+  else
+    printf '  %s%s%s bash >=4 required: %s\n' "$UI_RED" "$UI_BAD" "$UI_RESET" "$BASH_VERSION"
+    status=1
+  fi
+
+  for c in git curl; do
+    if command -v "$c" >/dev/null 2>&1; then
+      printf '  %s%s%s %s: %s\n' "$UI_GREEN" "$UI_OK" "$UI_RESET" "$c" "$(command -v "$c")"
+    else
+      printf '  %s%s%s %s: missing\n' "$UI_RED" "$UI_BAD" "$UI_RESET" "$c"
+      if [[ "$c" == "git" ]]; then
+        status=1
+      fi
+    fi
+  done
+
+  if command -v sha256sum >/dev/null 2>&1; then
+    printf '  %s%s%s sha256sum: %s\n' "$UI_GREEN" "$UI_OK" "$UI_RESET" "$(command -v sha256sum)"
+  elif command -v shasum >/dev/null 2>&1; then
+    printf '  %s%s%s shasum: %s\n' "$UI_GREEN" "$UI_OK" "$UI_RESET" "$(command -v shasum)"
+  else
+    printf '  %s%s%s sha256sum/shasum: missing\n' "$UI_RED" "$UI_BAD" "$UI_RESET"
+  fi
+
+  cb=""
+  for c in wl-copy xclip xsel pbcopy; do
+    if command -v "$c" >/dev/null 2>&1; then
+      cb="$c"
+      break
+    fi
+  done
+  if [[ -n "$cb" ]]; then
+    printf '  %s%s%s clipboard binary: %s\n' "$UI_GREEN" "$UI_OK" "$UI_RESET" "$cb"
+  else
+    printf '  %s%s%s clipboard binary: none (output falls back to stdout)\n' "$UI_YELLOW" "$UI_INFO" "$UI_RESET"
+  fi
+
+  if command -v a2a >/dev/null 2>&1; then
+    printf '  %s%s%s a2a in PATH: %s\n' "$UI_GREEN" "$UI_OK" "$UI_RESET" "$(command -v a2a)"
+  else
+    printf '  %s%s%s a2a not in PATH\n' "$UI_YELLOW" "$UI_INFO" "$UI_RESET"
+  fi
+  return "$status"
+}
+
+usage() {
+  printf '%s %s%sa2a — Zero-Ops Agent-to-Agent orchestration CLI (Leader + Agent)%s\n\n' "$UI_ROCKET" "$UI_BOLD" "$UI_CYAN" "$UI_RESET"
+  printf '%s%sUSAGE%s\n' "$UI_BOLD" "$UI_CYAN" "$UI_RESET"
+  printf '  a2a <command> [flags]\n\n'
+  printf '%s%sLEADER (Planning, Review & Session Continuity)%s\n' "$UI_BOLD" "$UI_CYAN" "$UI_RESET"
+  printf '  %sstart, s%s          Daily context bundling + Leader bootstrap prompt (auto-inits with defaults if needed)\n' "$UI_CYAN" "$UI_RESET"
+  printf '  %sreview, r%s         Package uncommitted changes (or last commit/tags) for Leader audit\n' "$UI_CYAN" "$UI_RESET"
+  printf '  %scheckpoint, cp%s    Copy Zero-Ops checkpoint prompt to refresh .a2a/STATE.md before a fresh Leader chat\n' "$UI_CYAN" "$UI_RESET"
+  printf '  %sleader%s            Print and copy the standalone Leader system prompt\n\n' "$UI_CYAN" "$UI_RESET"
+  printf '%s%sAGENT (Local Coding Executor)%s\n' "$UI_BOLD" "$UI_CYAN" "$UI_RESET"
+  printf '  %sagent%s             Print and copy the vendor-neutral strict Executor Agent prompt\n\n' "$UI_CYAN" "$UI_RESET"
+  printf '%s%sWORKSPACE & CLI%s\n' "$UI_BOLD" "$UI_CYAN" "$UI_RESET"
+  printf '  %sinit%s              One-time workspace setup; save persistent MAX_SIZE (no bundling)\n' "$UI_CYAN" "$UI_RESET"
+  printf '  %scheck, c%s          Inspect build metadata, effective config, repo status, and dependencies\n' "$UI_CYAN" "$UI_RESET"
+  printf '  %supdate, u%s         Upgrade a2a to the latest verified GitHub release\n' "$UI_CYAN" "$UI_RESET"
+  printf '  %sversion, -v%s       Show version, commit SHA, and build date\n\n' "$UI_CYAN" "$UI_RESET"
+  printf '%s%sGLOBAL FLAGS%s\n' "$UI_BOLD" "$UI_CYAN" "$UI_RESET"
+  printf '  %s--no-clip%s         Disable clipboard and print prompts to stdout\n' "$UI_YELLOW" "$UI_RESET"
+  printf '  %s--plain%s           Disable colors and emojis\n' "$UI_YELLOW" "$UI_RESET"
+  printf '  %s-h, --help%s        Show help (or: a2a help <command>)\n\n' "$UI_YELLOW" "$UI_RESET"
+  printf '%s%sEXAMPLES%s\n' "$UI_BOLD" "$UI_CYAN" "$UI_RESET"
+  printf '  a2a init\n'
+  printf '  a2a agent\n'
+  printf '  a2a s\n'
+  printf '  a2a s --changed\n'
+  printf '  a2a r\n'
+  printf '  a2a cp\n\n'
+  printf '%s\n' "Run 'a2a <command> --help' for command-specific flags and details."
+}
+
+usage_start() {
+  printf '%s %s%sstart — bundle repository context for the Leader%s\n\n' "$UI_ROCKET" "$UI_BOLD" "$UI_CYAN" "$UI_RESET"
+  printf '%s%sUSAGE%s\n' "$UI_BOLD" "$UI_CYAN" "$UI_RESET"
+  printf '  a2a start [flags] [--] [paths...]\n\n'
+  printf '%s%sFLAGS%s\n' "$UI_BOLD" "$UI_CYAN" "$UI_RESET"
+  printf '  %s-s, --size <SIZE>%s   Max size per bundle file (e.g. 70KB, 250KB, 1MB)\n' "$UI_YELLOW" "$UI_RESET"
+  printf '  %s--changed%s           Bundle only files changed since .git/a2a.last\n' "$UI_YELLOW" "$UI_RESET"
+  printf '  %s--since <REF>%s       Bundle only files changed since <REF>\n' "$UI_YELLOW" "$UI_RESET"
+  printf '  %s-h, --help%s          Show this help\n\n' "$UI_YELLOW" "$UI_RESET"
+  printf '%s%sEXAMPLES%s\n' "$UI_BOLD" "$UI_CYAN" "$UI_RESET"
+  printf '  a2a s\n'
+  printf '  a2a s --changed\n'
+  printf '  a2a s --since HEAD~3 src/\n'
+  printf '  a2a s -s 70KB -- docs/\n'
+}
+
+usage_review() {
+  printf '%s %s%sreview — package changes for Leader audit%s\n\n' "$UI_ROCKET" "$UI_BOLD" "$UI_CYAN" "$UI_RESET"
+  printf '%s%sUSAGE%s\n' "$UI_BOLD" "$UI_CYAN" "$UI_RESET"
+  printf '  a2a review\n\n'
+  printf '%s%sFLAGS%s\n' "$UI_BOLD" "$UI_CYAN" "$UI_RESET"
+  printf '  %s-h, --help%s          Show this help\n\n' "$UI_YELLOW" "$UI_RESET"
+  printf '%s%sEXAMPLES%s\n' "$UI_BOLD" "$UI_CYAN" "$UI_RESET"
+  printf '  a2a r\n'
+  printf '  a2a review\n'
+}
+
+usage_checkpoint() {
+  printf '%s %s%scheckpoint — refresh .a2a/STATE.md before a fresh Leader chat%s\n\n' "$UI_ROCKET" "$UI_BOLD" "$UI_CYAN" "$UI_RESET"
+  printf '%s%sUSAGE%s\n' "$UI_BOLD" "$UI_CYAN" "$UI_RESET"
+  printf '  a2a checkpoint\n\n'
+  printf '%s%sFLAGS%s\n' "$UI_BOLD" "$UI_CYAN" "$UI_RESET"
+  printf '  %s-h, --help%s          Show this help\n\n' "$UI_YELLOW" "$UI_RESET"
+  printf '%s%sEXAMPLES%s\n' "$UI_BOLD" "$UI_CYAN" "$UI_RESET"
+  printf '  a2a cp\n'
+  printf '  a2a checkpoint\n'
+}
+
+usage_leader() {
+  printf '%s %s%sleader — print and copy the standalone Leader system prompt%s\n\n' "$UI_ROCKET" "$UI_BOLD" "$UI_CYAN" "$UI_RESET"
+  printf '%s%sUSAGE%s\n' "$UI_BOLD" "$UI_CYAN" "$UI_RESET"
+  printf '  a2a leader\n\n'
+  printf '%s%sFLAGS%s\n' "$UI_BOLD" "$UI_CYAN" "$UI_RESET"
+  printf '  %s-h, --help%s          Show this help\n\n' "$UI_YELLOW" "$UI_RESET"
+  printf '%s%sEXAMPLES%s\n' "$UI_BOLD" "$UI_CYAN" "$UI_RESET"
+  printf '  a2a leader\n'
+}
+
+usage_agent() {
+  printf '%s %s%sagent — print and copy the strict Executor Agent system prompt%s\n\n' "$UI_ROCKET" "$UI_BOLD" "$UI_CYAN" "$UI_RESET"
+  printf '%s%sUSAGE%s\n' "$UI_BOLD" "$UI_CYAN" "$UI_RESET"
+  printf '  a2a agent\n\n'
+  printf '%s%sFLAGS%s\n' "$UI_BOLD" "$UI_CYAN" "$UI_RESET"
+  printf '  %s-h, --help%s          Show this help\n\n' "$UI_YELLOW" "$UI_RESET"
+  printf '%s%sEXAMPLES%s\n' "$UI_BOLD" "$UI_CYAN" "$UI_RESET"
+  printf '  a2a agent\n'
+}
+
+usage_init() {
+  printf '%s %s%sinit — initialize the .a2a/ workspace%s\n\n' "$UI_ROCKET" "$UI_BOLD" "$UI_CYAN" "$UI_RESET"
+  printf '%s%sUSAGE%s\n' "$UI_BOLD" "$UI_CYAN" "$UI_RESET"
+  printf '  a2a init [flags]\n\n'
+  printf '%s%sFLAGS%s\n' "$UI_BOLD" "$UI_CYAN" "$UI_RESET"
+  printf '  %s-s, --size <SIZE>%s   Max size per bundle file (saved in .a2a/config)\n' "$UI_YELLOW" "$UI_RESET"
+  printf '  %s-y, --yes%s           Accept defaults without prompting\n' "$UI_YELLOW" "$UI_RESET"
+  printf '  %s-h, --help%s          Show this help\n\n' "$UI_YELLOW" "$UI_RESET"
+  printf '%s%sEXAMPLES%s\n' "$UI_BOLD" "$UI_CYAN" "$UI_RESET"
+  printf '  a2a init\n'
+  printf '  a2a init -s 70KB\n'
+  printf '  a2a init --size=250KB -y\n'
+}
+
+usage_check() {
+  printf '%s %s%scheck — inspect build metadata, effective config, repo status, and dependencies%s\n\n' "$UI_ROCKET" "$UI_BOLD" "$UI_CYAN" "$UI_RESET"
+  printf '%s%sUSAGE%s\n' "$UI_BOLD" "$UI_CYAN" "$UI_RESET"
+  printf '  a2a check\n\n'
+  printf '%s%sFLAGS%s\n' "$UI_BOLD" "$UI_CYAN" "$UI_RESET"
+  printf '  %s-h, --help%s          Show this help\n\n' "$UI_YELLOW" "$UI_RESET"
+  printf '%s%sEXAMPLES%s\n' "$UI_BOLD" "$UI_CYAN" "$UI_RESET"
+  printf '  a2a check\n'
+  printf '  a2a c\n'
+}
+
+usage_update() {
+  printf '%s %s%supdate — upgrade a2a to the latest verified GitHub release%s\n\n' "$UI_ROCKET" "$UI_BOLD" "$UI_CYAN" "$UI_RESET"
+  printf '%s%sUSAGE%s\n' "$UI_BOLD" "$UI_CYAN" "$UI_RESET"
+  printf '  a2a update [flags]\n\n'
+  printf '%s%sFLAGS%s\n' "$UI_BOLD" "$UI_CYAN" "$UI_RESET"
+  printf '  %s--check%s              Check for an update without installing\n' "$UI_YELLOW" "$UI_RESET"
+  printf '  %s--ref <tag|branch>%s   Install a specific release tag or branch\n' "$UI_YELLOW" "$UI_RESET"
+  printf '  %s--force%s              Reinstall even when already up to date\n' "$UI_YELLOW" "$UI_RESET"
+  printf '  %s-h, --help%s           Show this help\n\n' "$UI_YELLOW" "$UI_RESET"
+  printf '%s%sADVANCED OVERRIDES%s\n' "$UI_BOLD" "$UI_CYAN" "$UI_RESET"
+  printf '%s %s%sAdvanced self-update overrides (for forks/mirrors only; NOT your target project repo):%s\n' \
+    "$UI_WARN" "$UI_BOLD" "$UI_YELLOW" "$UI_RESET"
+  printf '  %sA2A_REPO%s             GitHub repo hosting a2a (default: MahdiAkrami01/a2a)\n' "$UI_YELLOW" "$UI_RESET"
+  printf '  %sA2A_API_URL%s          GitHub API base URL (default: https://api.github.com)\n' "$UI_YELLOW" "$UI_RESET"
+  printf '  %sA2A_RAW_URL%s          Raw content base URL (default: https://raw.githubusercontent.com)\n' "$UI_YELLOW" "$UI_RESET"
+  printf '  %sA2A_RELEASE_URL%s      Release download base URL (default: https://github.com)\n\n' "$UI_YELLOW" "$UI_RESET"
+  printf '%s%sEXAMPLES%s\n' "$UI_BOLD" "$UI_CYAN" "$UI_RESET"
+  printf '  a2a update\n'
+  printf '  a2a update --check\n'
+  printf '  a2a update --ref v0.1.0\n'
+}
+
+usage_version() {
+  printf '%s %s%sversion — show version, commit SHA, and build date%s\n\n' "$UI_ROCKET" "$UI_BOLD" "$UI_CYAN" "$UI_RESET"
+  printf '%s%sUSAGE%s\n' "$UI_BOLD" "$UI_CYAN" "$UI_RESET"
+  printf '  a2a version\n\n'
+  printf '%s%sFLAGS%s\n' "$UI_BOLD" "$UI_CYAN" "$UI_RESET"
+  printf '  %s-h, --help%s          Show this help\n\n' "$UI_YELLOW" "$UI_RESET"
+  printf '%s%sEXAMPLES%s\n' "$UI_BOLD" "$UI_CYAN" "$UI_RESET"
+  printf '  a2a version\n'
+  printf '  a2a -v\n'
+}
+
+cmd_version() {
+  while (( $# > 0 )); do
+    case "$1" in
+      -h|--help)
+        usage_version
+        return 0
+        ;;
+      -*)
+        printf '%s %sa2a: version: unknown option: %s%s\n' "$UI_BAD" "$ER_RED" "$1" "$ER_RESET" >&2
+        return 2
+        ;;
+      *)
+        printf '%s %sa2a: version: unexpected argument: %s%s\n' "$UI_BAD" "$ER_RED" "$1" "$ER_RESET" >&2
+        return 2
+        ;;
+    esac
+  done
+  format_version
+}
+
+cmd_help() {
+  if (( $# == 0 )); then
+    usage
+    return 0
+  fi
+  if (( $# > 1 )); then
+    printf '%s %sa2a: help: unexpected argument: %s%s\n' "$UI_BAD" "$ER_RED" "$2" "$ER_RESET" >&2
+    return 2
+  fi
+  case "$1" in
+    init) usage_init ;;
+    start|s) usage_start ;;
+    review|r) usage_review ;;
+    checkpoint|cp) usage_checkpoint ;;
+    leader) usage_leader ;;
+    agent) usage_agent ;;
+    check|c) usage_check ;;
+    update|u) usage_update ;;
+    version|-v|--version) usage_version ;;
+    help|-h|--help) usage ;;
+    *)
+      printf '%s %sa2a: unknown help topic: %s%s\n' "$UI_BAD" "$ER_RED" "$1" "$ER_RESET" >&2
+      return 2
+      ;;
+  esac
+}
+
+main() {
+  local -a args=("$@")
+  local -a filtered=()
+  local saw_dd=0 a
+  for a in "${args[@]}"; do
+    if (( saw_dd == 0 )); then
+      if [[ "$a" == "--" ]]; then
+        saw_dd=1
+        filtered+=("$a")
+        continue
+      fi
+      if [[ "$a" == "--plain" ]]; then
+        export A2A_PLAIN=1
+        continue
+      fi
+      if [[ "$a" == "--no-clip" ]]; then
+        export A2A_NO_CLIP=1
+        continue
+      fi
+    fi
+    filtered+=("$a")
+  done
+  setup_ui
+  local cmd="help"
+  if (( ${#filtered[@]} > 0 )); then
+    cmd="${filtered[0]}"
+  fi
+  local -a rest=()
+  if (( ${#filtered[@]} > 1 )); then
+    rest=("${filtered[@]:1}")
+  fi
+  case "$cmd" in
+    init) cmd_init "${rest[@]}" ;;
+    start|s) cmd_start "${rest[@]}" ;;
+    review|r) cmd_review "${rest[@]}" ;;
+    checkpoint|cp) cmd_checkpoint "${rest[@]}" ;;
+    leader) cmd_leader "${rest[@]}" ;;
+    agent) cmd_agent "${rest[@]}" ;;
+    update|u) cmd_update "${rest[@]}" ;;
+    check|c) cmd_check "${rest[@]}" ;;
+    version) cmd_version "${rest[@]}" ;;
+    -v|--version) format_version ;;
+    help|-h|--help) cmd_help "${rest[@]}" ;;
+    *)
+      printf '%s %sa2a: unknown command: %s%s\n' "$UI_BAD" "$ER_RED" "$cmd" "$ER_RESET" >&2
+      usage >&2
+      exit 2
+      ;;
+  esac
+}
+
+main "$@"

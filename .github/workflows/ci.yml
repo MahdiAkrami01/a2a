@@ -1,0 +1,37 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install shellcheck
+        run: sudo apt-get update && sudo apt-get install -y shellcheck
+
+      - name: Verify version
+        run: |
+          version="$(./bin/a2a --version)"
+          case "$version" in
+            "a2a $(cat VERSION) ("*")") ;;
+            *)
+              echo "unexpected version: $version" >&2
+              exit 1
+              ;;
+          esac
+
+      - name: ShellCheck
+        run: shellcheck bin/a2a install.sh tests/run_tests.sh
+
+      - name: Run tests
+        run: ./tests/run_tests.sh
