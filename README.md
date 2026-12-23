@@ -187,6 +187,16 @@ a2a update --ref v0.1.2
 
 `install.sh` supports `--dir <path>`, `--ref <tag|branch>`, `--uninstall`, and `--plain`. Installs go to `${A2A_INSTALL_DIR:-$HOME/.local/bin}`.
 
+### Background update check & prompt change detection
+
+After normal commands (`init`, `start`/`s`, `review`/`r`, `checkpoint`/`cp`, `leader`, `agent`, `check`/`c`), `a2a` runs a **non-blocking, background** update check; `update`, `version`, `help`, and `-h`/`--help` skip it.
+
+- The latest release tag is fetched with `curl --max-time 30` in a detached background subshell and cached in `${XDG_CACHE_HOME:-$HOME/.cache}/a2a/update_check` (`CHECKED_AT`, `LATEST`).
+- The cache is refreshed at most once per TTL (default 24 hours / `86400` seconds). Set `A2A_NO_UPDATE_CHECK=1` to disable the check, the update notice, and prompt-change detection.
+- When the cached version is newer than the running binary, a TTY stderr notice is printed: `a2a: update available: <current> -> <latest> (run 'a2a update')`. Network failures are silent and never block or fail the command.
+
+SHA-256 fingerprints of the Executor Agent and Leader system prompts are stored in `${XDG_CACHE_HOME:-$HOME/.cache}/a2a/prompt_state` (`AGENT_SHA`, `LEADER_SHA`). `a2a update` compares the prompts of the old and new binaries and reports changed prompts; subsequent commands also warn on stderr and tell you to run `a2a agent` or `a2a leader` to refresh your configured system prompts.
+
 <details>
 <summary>Advanced fork / mirror self-update overrides</summary>
 

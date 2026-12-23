@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Non-blocking background update check after normal commands (`init`, `start`, `review`, `checkpoint`, `leader`, `agent`, `check`): latest release fetched with `curl --max-time 30` in a detached subshell and cached in `${XDG_CACHE_HOME:-$HOME/.cache}/a2a/update_check` (`CHECKED_AT`, `LATEST`) with a default 24-hour TTL, opt-out via `A2A_NO_UPDATE_CHECK=1`, and a TTY-only stderr notice (`a2a: update available: <current> -> <latest> (run 'a2a update')`).
+- Post-update system prompt change detection: Executor Agent and Leader prompt SHA-256 fingerprints stored in `${XDG_CACHE_HOME:-$HOME/.cache}/a2a/prompt_state` (`AGENT_SHA`, `LEADER_SHA`); `a2a update` reports changed prompts, and later commands warn on stderr to run `a2a agent` / `a2a leader` to refresh.
+- Tests `test_17_async_update_check` and `test_18_prompt_change_notice`.
+
 ## [0.1.2] - 2026-12-23
 
 > **Early pre-1.0 preview:** `0.1.2` (`v0.1.2`) is an early development release and is **not production-ready**.
