@@ -1004,6 +1004,54 @@ test_13_help_and_strict_args() {
   assert_eq "$("$A2A_BIN" --no-clip leader)" "$("$A2A_BIN" leader --no-clip)" "global --no-clip before/after leader"
 }
 
+test_14_clipboard_feedback() {
+  local d p stub clip_out out
+  d=$(mktemp -d "$WORK/t14.XXXXXX")
+  p="$d/project"
+  stub="$d/bin"
+  mkdir -p "$p" "$stub"
+
+  cat > "$stub/wl-copy" <<'EOF'
+#!/usr/bin/env bash
+cat > "$CLIP_STUB_OUT"
+EOF
+  chmod 0755 "$stub/wl-copy"
+
+  cd "$p" || exit 1
+  "$A2A_BIN" init -y > "$d/init.out" 2>&1
+  printf 'CLIP_BASE\n' > a.txt
+  git add -A
+  git commit -q -m "base"
+
+  clip_out="$d/s.clip"
+  out="$d/s.out"
+  env -u A2A_NO_CLIP A2A_COLOR=never PATH="$stub:$PATH" WAYLAND_DISPLAY=wayland-0 CLIP_STUB_OUT="$clip_out" \
+    "$A2A_BIN" s < /dev/null > "$out" 2> "$d/s.err"
+  assert_contains "$out" "copied to clipboard"
+  assert_contains "$out" "Leader bootstrap prompt copied to clipboard"
+  [[ -s "$clip_out" ]] || die "s did not write clipboard payload"
+  assert_contains "$clip_out" "Zero-Ops Leader bootstrap"
+
+  printf 'CLIP_DIRTY\n' >> a.txt
+  clip_out="$d/r.clip"
+  out="$d/r.out"
+  env -u A2A_NO_CLIP A2A_COLOR=never PATH="$stub:$PATH" WAYLAND_DISPLAY=wayland-0 CLIP_STUB_OUT="$clip_out" \
+    "$A2A_BIN" r > "$out" 2> "$d/r.err"
+  assert_contains "$out" "copied to clipboard"
+  assert_contains "$out" "full review copied to clipboard"
+  [[ -s "$clip_out" ]] || die "r did not write clipboard payload"
+  assert_contains "$clip_out" "CLIP_DIRTY"
+
+  clip_out="$d/cp.clip"
+  out="$d/cp.out"
+  env -u A2A_NO_CLIP A2A_COLOR=never PATH="$stub:$PATH" WAYLAND_DISPLAY=wayland-0 CLIP_STUB_OUT="$clip_out" \
+    "$A2A_BIN" cp > "$out" 2> "$d/cp.err"
+  assert_contains "$out" "copied to clipboard"
+  assert_contains "$out" "checkpoint prompt copied to clipboard"
+  [[ -s "$clip_out" ]] || die "cp did not write clipboard payload"
+  assert_contains "$clip_out" "Zero-Ops checkpoint"
+}
+
 FAILED=0
 
 run_test() {
@@ -1036,6 +1084,7 @@ run_test "10 help, check, and UI policy" test_10_help_check_and_ui
 run_test "11 size errors and help color" test_11_size_errors_and_help_color
 run_test "12 short aliases" test_12_short_aliases
 run_test "13 dedicated help and strict argument validation" test_13_help_and_strict_args
+run_test "14 clipboard feedback" test_14_clipboard_feedback
 
 if (( FAILED > 0 )); then
   printf '%d test(s) failed\n' "$FAILED" >&2

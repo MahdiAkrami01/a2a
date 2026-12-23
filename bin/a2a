@@ -316,13 +316,20 @@ clipboard_try() {
 
 clipboard_copy() {
   local file="$1"
+  local label="${2:-prompt}"
   if [[ ! -f "$file" ]]; then
     return 0
   fi
   if clipboard_try "$file"; then
+    printf '%s %sa2a: %s copied to clipboard%s\n' "$UI_CLIP" "$UI_GREEN" "$label" "$UI_RESET"
     return 0
   fi
   cat "$file"
+  if [[ "${A2A_NO_CLIP:-0}" == "1" ]]; then
+    printf '%s %sa2a: --no-clip active; %s printed above%s\n' "$UI_INFO" "$ER_YELLOW" "$label" "$ER_RESET" >&2
+  else
+    printf '%s %sa2a: clipboard unavailable; %s printed above%s\n' "$UI_INFO" "$ER_YELLOW" "$label" "$ER_RESET" >&2
+  fi
   return 0
 }
 
@@ -1077,7 +1084,12 @@ GIT: none | <exact git commands, run only after VERIFY passes>
 STOP_IF: missing_dep | scope_conflict | verify_fail_3x
 EOF
   fi
-  clipboard_copy "$tmp"
+  if (( incremental == 1 )); then
+    clipboard_copy "$tmp" "Leader context sync prompt"
+  else
+    clipboard_copy "$tmp" "Leader bootstrap prompt"
+  fi
+  printf '%s %sa2a: paste into Leader chat and attach .a2a/out/bundle_*.txt%s\n' "$UI_TIP" "$UI_CYAN" "$UI_RESET"
   rm -f "$tmp"
 }
 
@@ -1128,7 +1140,7 @@ cmd_review() {
     } > "$review_file"
     rm -f "$stat_file"
     printf '%s %sa2a: clean tree - last commit and tags written to %s%s\n' "$UI_SEARCH" "$UI_GREEN" "$review_file" "$UI_RESET"
-    clipboard_copy "$review_file"
+    clipboard_copy "$review_file" "clean-tree review"
     printf '%s %sa2a: wrote %s%s\n' "$UI_PKG" "$UI_GREEN" "$review_file" "$UI_RESET"
     return 0
   fi
@@ -1168,8 +1180,8 @@ cmd_review() {
   lines=$(file_lines "$review_file")
 
   if (( lines <= 200 )); then
-    printf '%s %sa2a: small review (%s lines) - copying full review%s\n' "$UI_SEARCH" "$UI_GREEN" "$lines" "$UI_RESET"
-    clipboard_copy "$review_file"
+    printf '%s %sa2a: small review (%s lines)%s\n' "$UI_SEARCH" "$UI_GREEN" "$lines" "$UI_RESET"
+    clipboard_copy "$review_file" "full review"
   elif (( paths > 30 || lines > 4000 )); then
     printf '%s %sa2a: large review (%s paths, %s lines) - recommending 2-stage audit using review_stat.txt%s\n' "$UI_SEARCH" "$UI_YELLOW" "$paths" "$lines" "$UI_RESET"
     printf '%s %sa2a: upload %s for stage 1, then request targeted files for stage 2%s\n' "$UI_TIP" "$UI_BOLD" "$stat_file" "$UI_RESET"
@@ -1178,7 +1190,7 @@ cmd_review() {
     cat > "$tmp" <<'EOF'
 Zero-Ops Leader audit (stage 1 of 2) for a large changeset. Use the attached .a2a/out/review_stat.txt to triage changed files and propose a two-stage audit: stage 1 reviews file list and stats; stage 2 inspects targeted files. Audit against @A2A and .a2a/RULES.md. Ask the human Product Owner for approval before ordering any commit, or issue a fix @A2A packet to the Agent for confirmed issues.
 EOF
-    clipboard_copy "$tmp"
+    clipboard_copy "$tmp" "stage 1 audit prompt"
     rm -f "$tmp"
   else
     printf '%s %sa2a: medium review (%s paths, %s lines) - upload %s%s\n' "$UI_SEARCH" "$UI_GREEN" "$paths" "$lines" "$review_file" "$UI_RESET"
@@ -1187,7 +1199,7 @@ EOF
     cat > "$tmp" <<'EOF'
 Zero-Ops Leader audit: audit the changes in the attached .a2a/out/review.txt against @A2A and .a2a/RULES.md. Identify bugs, regressions, and risky patterns. Ask the human Product Owner for approval before ordering any commit, or issue a fix @A2A packet to the Agent for confirmed issues.
 EOF
-    clipboard_copy "$tmp"
+    clipboard_copy "$tmp" "Leader audit prompt"
     rm -f "$tmp"
   fi
   printf '%s %sa2a: wrote %s and %s%s\n' "$UI_PKG" "$UI_GREEN" "$stat_file" "$review_file" "$UI_RESET"
@@ -1216,9 +1228,9 @@ cmd_checkpoint() {
   cat > "$tmp" <<'EOF'
 Zero-Ops checkpoint (Leader session continuity): issue a single @A2A checkpoint packet so the Agent writes .a2a/STATE.md (<150 lines) summarizing the current project state (goal, stack, key decisions, files in play, completed work, open issues, next steps) and commits approved pending work as part of that checkpoint. Include PRE_COMMIT/GIT fields only for work already approved by both your audit and the human Product Owner. The human will open a fresh Leader chat and run a2a s afterwards (use a2a checkpoint for future checkpoints).
 EOF
-  clipboard_copy "$tmp"
+  clipboard_copy "$tmp" "checkpoint prompt"
   rm -f "$tmp"
-  printf '%s %sa2a: checkpoint prompt ready (STATE.md target <150 lines)%s\n' "$UI_CLIP" "$UI_GREEN" "$UI_RESET"
+  printf '%s %sa2a: STATE.md target <150 lines%s\n' "$UI_TIP" "$UI_GREEN" "$UI_RESET"
 }
 
 cmd_agent() {
