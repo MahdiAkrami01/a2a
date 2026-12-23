@@ -1038,9 +1038,25 @@ EOF
   env -u A2A_NO_CLIP A2A_COLOR=never PATH="$stub:$PATH" WAYLAND_DISPLAY=wayland-0 CLIP_STUB_OUT="$clip_out" \
     "$A2A_BIN" r > "$out" 2> "$d/r.err"
   assert_contains "$out" "copied to clipboard"
-  assert_contains "$out" "full review copied to clipboard"
+  assert_contains "$out" "Leader audit prompt copied to clipboard"
   [[ -s "$clip_out" ]] || die "r did not write clipboard payload"
-  assert_contains "$clip_out" "CLIP_DIRTY"
+  assert_contains .a2a/out/review.txt "CLIP_DIRTY"
+  assert_contains "$clip_out" ".a2a/out/review.txt"
+  assert_not_contains "$clip_out" "CLIP_DIRTY"
+  assert_contains "$out" "paste into Leader chat and attach .a2a/out/review.txt"
+
+  git checkout -q -- a.txt
+  clip_out="$d/r_clean.clip"
+  out="$d/r_clean.out"
+  env -u A2A_NO_CLIP A2A_COLOR=never PATH="$stub:$PATH" WAYLAND_DISPLAY=wayland-0 CLIP_STUB_OUT="$clip_out" \
+    "$A2A_BIN" r > "$out" 2> "$d/r_clean.err"
+  assert_contains .a2a/out/review.txt "=== CLEAN TREE: LAST COMMIT & TAGS ==="
+  assert_contains "$out" "copied to clipboard"
+  assert_contains "$out" "clean-tree audit prompt copied to clipboard"
+  [[ -s "$clip_out" ]] || die "r (clean tree) did not write clipboard payload"
+  assert_contains "$clip_out" ".a2a/out/review.txt"
+  assert_not_contains "$clip_out" "=== CLEAN TREE: LAST COMMIT & TAGS ==="
+  assert_contains "$out" "paste into Leader chat and attach .a2a/out/review.txt"
 
   clip_out="$d/cp.clip"
   out="$d/cp.out"
