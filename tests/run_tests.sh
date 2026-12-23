@@ -162,6 +162,10 @@ test_02_start_auto_init_and_init_idempotent() {
   assert_contains .a2a/RULES.md "0.1.0"
   assert_contains .a2a/RULES.md "not production-ready"
   assert_contains .a2a/RULES.md "GitHub metadata"
+  assert_contains .a2a/RULES.md "concise, scannable, user-focused"
+  assert_contains .a2a/RULES.md "value prop, quick start, workflow, setup, links"
+  assert_contains .a2a/RULES.md "no filler, X-vs-Y, or flag dumps (--help/docs)"
+  assert_contains .a2a/RULES.md "emojis sparingly, tastefully as signposts"
   assert_contains .a2a/RULES.md "Fluent Persian docs"
   assert_contains .a2a/RULES.md "Autonomous leadership & concise output"
   assert_contains .a2a/RULES.md "autonomously orders routine local commits"
@@ -484,6 +488,12 @@ test_07_checkpoint_leader_and_agent() {
   [[ "$checkpoint_out" == *"STATE.md"* ]] || die "checkpoint missing STATE.md"
   [[ "$checkpoint_out" == *"a2a checkpoint"* ]] || die "checkpoint missing checkpoint reference"
   [[ "$checkpoint_out" == *"a2a s"* ]] || die "checkpoint missing a2a s reference"
+  [[ "$checkpoint_out" == *"rolling snapshot"* ]] || die "checkpoint missing rolling snapshot rule"
+  [[ "$checkpoint_out" == *"NOT an append-only log"* ]] || die "checkpoint missing not-append-only rule"
+  [[ "$checkpoint_out" == *"git log"* ]] || die "checkpoint missing git log history rule"
+  [[ "$checkpoint_out" == *"last 3-5 recent changes"* ]] || die "checkpoint missing recent changes baseline rule"
+  [[ "$checkpoint_out" == *"The Leader autonomously orders routine local commits"* ]] || die "checkpoint missing Leader commit grant"
+  [[ "$checkpoint_out" != *"The Agent also autonomously orders"* ]] || die "checkpoint still grants Agent commit ordering"
 
   [[ "$leader_out" == *"Leader"* ]] || die "leader missing Leader role"
   [[ "$leader_out" == *"Product Owner"* ]] || die "leader missing Product Owner"
@@ -497,6 +507,10 @@ test_07_checkpoint_leader_and_agent() {
   [[ "$leader_out" == *"0.1.0"* ]] || die "leader missing 0.1.0 start policy"
   [[ "$leader_out" == *"not production-ready"* ]] || die "leader missing pre-1.0 warning policy"
   [[ "$leader_out" == *"topics"* ]] || die "leader missing GitHub metadata rule"
+  [[ "$leader_out" == *"concise, scannable, user-focused"* ]] || die "leader missing README quality rule"
+  [[ "$leader_out" == *"value prop, quick start, workflow, setup, links"* ]] || die "leader missing README structure rule"
+  [[ "$leader_out" == *"no filler, X-vs-Y, or flag dumps (--help/docs)"* ]] || die "leader missing README filler rule"
+  [[ "$leader_out" == *"emojis sparingly, tastefully as signposts"* ]] || die "leader missing restrained emoji rule"
   [[ "$leader_out" == *"Signing protection"* ]] || die "leader missing signing protection"
   [[ "$leader_out" == *"Persian"* ]] || die "leader missing Persian docs rule"
   for term in "AUTONOMOUS LEADERSHIP & CONCISE OUTPUT" "autonomously order routine local commits" "PO gates" "signal-only"; do
@@ -519,6 +533,10 @@ test_07_checkpoint_leader_and_agent() {
   assert_contains "$d/s_prompt.out" "0.1.0"
   assert_contains "$d/s_prompt.out" "not production-ready"
   assert_contains "$d/s_prompt.out" "topics"
+  assert_contains "$d/s_prompt.out" "concise, scannable, user-focused"
+  assert_contains "$d/s_prompt.out" "value prop, quick start, workflow, setup, links"
+  assert_contains "$d/s_prompt.out" "no filler, X-vs-Y, or flag dumps (--help/docs)"
+  assert_contains "$d/s_prompt.out" "emojis sparingly, tastefully as signposts"
   assert_contains "$d/s_prompt.out" "Signing protection"
   assert_contains "$d/s_prompt.out" "autonomously order routine local commits"
   assert_contains "$d/s_prompt.out" "PO gates"
@@ -700,7 +718,7 @@ test_09_config_and_max_size() {
 
   for i in 1 2 3 4; do
     {
-      for (( j = 1; j <= 12; j++ )); do
+      for (( j = 1; j <= 10; j++ )); do
         printf 'file%s-line%03d padding-padding-padding\n' "$i" "$j"
       done
     } > "src/file${i}.txt"

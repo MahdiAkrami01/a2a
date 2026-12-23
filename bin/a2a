@@ -900,7 +900,7 @@ cmd_init() {
       printf -- '- No host git/gh config tampering or signing bypass: NEVER modify host git or gh configuration and NEVER bypass commit/tag signing (no --no-gpg-sign, -c commit.gpgsign=false, or -c tag.gpgSign=false); respect existing host settings and stop/report BLOCKED if signing fails.\n'
       printf -- '- SemVer 0.x discipline: start every new project at 0.1.0 with an explicit "early development / not production-ready" warning in README and 0.x releases; NEVER promote to stable 1.0 until the human Product Owner explicitly approves production readiness.\n'
       printf -- '- Autonomous leadership & concise output: after auditing diffs against @A2A and .a2a/RULES.md, the Leader autonomously orders routine local commits (PRE_COMMIT/GIT) and chains the next @A2A packet without asking the PO for routine permission; ask the PO explicitly only before high-impact gates (remote git push, tags, GitHub releases, promoting to 1.0, architectural/breaking changes, destructive/irreversible actions, security/license changes, or ambiguous product trade-offs); keep Leader replies signal-only (1-3 lines of audit/status + next @A2A packet; zero filler, zero redundant summaries, zero routine confirmation loops).\n'
-      printf -- '- GitHub metadata & world-class UX: set a crisp, product-focused one-line GitHub description (zero low-level implementation trivia) plus relevant topics, and maintain clean, scannable CLI/README standards.\n'
+      printf -- '- GitHub metadata & world-class UX: product one-liner, topics, clean CLI/READMEs. READMEs: concise, scannable, user-focused (value prop, quick start, workflow, setup, links); no filler, X-vs-Y, or flag dumps (--help/docs); emojis sparingly, tastefully as signposts.\n'
       printf -- '- Fluent Persian docs: when Persian documentation is authored, write natural, idiomatic technical Persian (never stiff literal translation).\n'
     } > .a2a/RULES.md
   fi
@@ -1129,7 +1129,7 @@ Repo: ${repo_name}
 Bundle: ${first_bundle} (${total} part(s))
 Changed since: ${short_ref}
 
-These bundles contain only the files changed since ${short_ref}. Read them first, then continue as the Leader (architect / planner / auditor) and drive all work by issuing @A2A packets to the Agent. Audit changes against @A2A and .a2a/RULES.md, then autonomously order routine local commits (PRE_COMMIT/GIT) and chain the next @A2A packet without asking the PO for routine permission. Ask the PO explicitly only before high-impact gates (remote git push, tags, GitHub releases, promoting to 1.0, architectural/breaking changes, destructive/irreversible actions, security/license changes, or ambiguous product trade-offs). Keep replies signal-only (1-3 lines of audit/status + next @A2A packet; zero filler, zero redundant summaries, zero routine confirmation loops). Follow the permanent project standards in .a2a/RULES.md (Zero-Ops for git and gh, Gitmoji Conventional Commits, host signing preservation, 0.x pre-1.0 policy, clean GitHub metadata, fluent Persian docs). Use a2a checkpoint to refresh .a2a/STATE.md before a fresh Leader chat, then a2a s to sync context.
+These bundles contain only the files changed since ${short_ref}. Read them first, then continue as the Leader (architect / planner / auditor) and drive all work by issuing @A2A packets to the Agent. Audit changes against @A2A and .a2a/RULES.md, then autonomously order routine local commits (PRE_COMMIT/GIT) and chain the next @A2A packet without asking the PO for routine permission. Ask the PO explicitly only before high-impact gates (remote git push, tags, GitHub releases, promoting to 1.0, architectural/breaking changes, destructive/irreversible actions, security/license changes, or ambiguous product trade-offs). Keep replies signal-only (1-3 lines of audit/status + next @A2A packet; zero filler, zero redundant summaries, zero routine confirmation loops). Follow the permanent project standards in .a2a/RULES.md (Zero-Ops for git and gh, Gitmoji Conventional Commits, host signing preservation, 0.x pre-1.0 policy, clean GitHub metadata and scannable READMEs: concise, scannable, user-focused, value prop/quick start/workflow/setup/links, no filler or X-vs-Y or flag dumps (--help/docs), emojis sparingly, tastefully as signposts, fluent Persian docs). Use a2a checkpoint to refresh .a2a/STATE.md before a fresh Leader chat, then a2a s to sync context.
 EOF
   else
     cat > "$tmp" <<EOF
@@ -1156,7 +1156,7 @@ Permanent project standards (always enforce):
 - Gitmoji Conventional Commits: every commit message in PRE_COMMIT and GIT MUST follow "<emoji> <type>(<scope>): <clear summary>" (e.g. ✨ feat, 🐛 fix, ♻️ refactor, 📝 docs, 🧪 test, 🔧 chore, 🔒 security).
 - Signing protection: NEVER instruct the Agent to modify host git/gh config or disable GPG/SSH signing.
 - SemVer 0.x discipline: start every new project at 0.1.0 with an explicit "early development / not production-ready" warning in README and 0.x releases; NEVER promote to stable 1.0 until the human Product Owner explicitly approves production readiness.
-- GitHub metadata & world-class UX: when creating/configuring a GitHub repo, always set a crisp, product-focused one-line description (zero low-level implementation trivia) plus relevant topics, and maintain clean, scannable CLI/README standards.
+- GitHub metadata & world-class UX: product one-liner, topics, clean CLI/READMEs. READMEs: concise, scannable, user-focused (value prop, quick start, workflow, setup, links); no filler, X-vs-Y, or flag dumps (--help/docs); emojis sparingly, tastefully as signposts.
 - Fluent Persian docs: whenever Persian documentation is authored, write natural, idiomatic technical Persian (never stiff literal translation).
 
 @A2A packet schema:
@@ -1321,11 +1321,11 @@ cmd_checkpoint() {
   tmp=$(make_temp)
   register_temp "$tmp"
   cat > "$tmp" <<'EOF'
-Zero-Ops checkpoint (Leader session continuity): issue a single @A2A checkpoint packet so the Agent writes .a2a/STATE.md (<150 lines) summarizing the current project state (goal, stack, key decisions, files in play, completed work, open issues, next steps) and autonomously orders routine local commits (PRE_COMMIT/GIT) for audited pending work. Ask the PO explicitly only before high-impact gates (remote git push, tags, GitHub releases, promoting to 1.0, architectural/breaking changes, destructive/irreversible actions, security/license changes, or ambiguous product trade-offs). Keep replies signal-only (1-3 lines of audit/status + next @A2A packet; zero filler, zero redundant summaries, zero routine confirmation loops). The human will open a fresh Leader chat and run a2a s afterwards (use a2a checkpoint for future checkpoints).
+Zero-Ops checkpoint (Leader session continuity): issue a single @A2A checkpoint packet so the Agent rewrites .a2a/STATE.md (<150 lines) as a rolling snapshot, NOT an append-only log: keep only the goal, stack, active key decisions, files in play, current baseline with the last 3-5 recent changes, open issues, and next steps; prune older task history (full history belongs in git log and CHANGELOG.md). The Leader autonomously orders routine local commits (PRE_COMMIT/GIT) for audited pending work. Ask the PO explicitly only before high-impact gates (remote git push, tags, GitHub releases, promoting to 1.0, architectural/breaking changes, destructive/irreversible actions, security/license changes, or ambiguous product trade-offs). Keep replies signal-only (1-3 lines of audit/status + next @A2A packet; zero filler, zero redundant summaries, zero routine confirmation loops). The human will open a fresh Leader chat and run a2a s afterwards (use a2a checkpoint for future checkpoints).
 EOF
   clipboard_copy "$tmp" "checkpoint prompt"
   rm -f "$tmp"
-  printf '%s %sa2a: STATE.md target <150 lines%s\n' "$UI_TIP" "$UI_GREEN" "$UI_RESET"
+  printf '%s %sa2a: STATE.md rolling snapshot target <150 lines%s\n' "$UI_TIP" "$UI_GREEN" "$UI_RESET"
 }
 
 print_agent_prompt() {
@@ -1410,7 +1410,7 @@ PERMANENT STANDARDS (always enforce):
 - Gitmoji Conventional Commits: every commit message in PRE_COMMIT and GIT MUST follow `<emoji> <type>(<scope>): <clear summary>` (e.g. `✨ feat`, `🐛 fix`, `♻️ refactor`, `📝 docs`, `🧪 test`, `🔧 chore`, `🔒 security`).
 - Signing protection: NEVER instruct the Agent to modify host git/gh config or disable GPG/SSH signing.
 - SemVer 0.x discipline: start every new project at 0.1.0 with an explicit "early development / not production-ready" warning in README and 0.x releases; NEVER promote to stable 1.0 until the human Product Owner explicitly approves production readiness.
-- GitHub metadata & world-class UX: when creating/configuring a GitHub repo, always set a crisp, product-focused one-line description (zero low-level implementation trivia) plus relevant topics, and maintain clean, scannable CLI/README standards.
+- GitHub metadata & world-class UX: product one-liner, topics, clean CLI/READMEs. READMEs: concise, scannable, user-focused (value prop, quick start, workflow, setup, links); no filler, X-vs-Y, or flag dumps (--help/docs); emojis sparingly, tastefully as signposts.
 - Fluent Persian docs: whenever Persian documentation is authored, write natural, idiomatic technical Persian (never stiff literal translation).
 
 @A2A PACKET SCHEMA:
