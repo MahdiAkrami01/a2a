@@ -3,82 +3,74 @@
 - Repo kind: legacy
 - Stack: generic
 - VERIFY: shellcheck bin/a2a install.sh tests/run_tests.sh && ./tests/run_tests.sh
-- Version: 0.1.4
 - License: AGPL-3.0-or-later
-- Updated: 2026-12-24 (T28: v0.1.4 release prep)
-- Release: v0.1.4 (prepared, not yet tagged)
+- Updated: 2026-12-24 (T34: rolling-snapshot checkpoint before v0.1.5 release)
 
 ## Project Goal
 
-`a2a` is a Zero-Ops Agent-to-Agent orchestration CLI (Leader + Agent) that lets a
-human Product Owner coordinate an AI Leader (architect/planner/auditor) and a
-strict local Executor Agent without manual file edits or git/gh operations.
+`a2a` is a single-file Bash Zero-Ops Agent-to-Agent orchestration CLI
+(Leader + Agent) that lets a human Product Owner coordinate an AI Leader
+(architect/planner/auditor) and a strict local Executor Agent with zero
+manual git, gh, or file operations.
 
-## Current Baseline — v0.1.4 (release prep, early preview)
+## Current Baseline
 
-- `VERSION` is `0.1.4`; `bin/a2a` `A2A_VERSION="0.1.4"`; tag `v0.1.4` not yet cut.
-- Pre-1.0 policy: early development preview, not production-ready; do not
-  promote to `1.0` until the Product Owner explicitly approves.
-- Permanent standards in `bin/a2a` prompts and `.a2a/RULES.md`:
-  Zero-Ops (git + gh), Gitmoji Conventional Commits, no host `git`/`gh` config
-  tampering or signing bypass, SemVer `0.x` with pre-1.0 warning, clean GitHub
-  metadata, concise/scannable READMEs, fluent idiomatic Persian docs.
-- File-first `a2a review`: writes `review.txt`/`review_stat.txt`; clipboard
-  carries only the Leader prompt.
-- Leader autonomously orders routine local commits (`PRE_COMMIT`/`GIT`) after
-  audit; explicit PO approval only for high-impact gates.
-- `a2a cp` prompt rewrites `.a2a/STATE.md` as a `<150`-line rolling snapshot,
-  not an append-only log; history stays in `git log` and `CHANGELOG.md`.
-- `README.md` is a concise, scannable guide (value prop, quick start, workflow,
-  session memory, commands, agent setup, updates, docs/license).
-- Background update check (cached, 24h TTL, `A2A_NO_UPDATE_CHECK=1` opt-out) and
-  post-update system-prompt SHA-256 change detection.
-- `a2a update`: step progress UX, TTY spinner, plain output, atomic replacement;
-  `a2a start`: top-5 largest files and scope hints above 10 parts.
+- `v0.1.4` released and pushed with a signed tag; `VERSION` at `HEAD` is
+  `0.1.4`.
+- Local `main` is ahead of `origin/main` by 2 commits (`T30b`–`T32`):
+  `a2a start` skips license files (`LICENSE*`/`LICENCE*`/`COPYING*`,
+  case-insensitive, Bash 3.2-portable globs) while keeping tracked license
+  diffs visible in `a2a review`; `CHANGELOG.md` `[Unreleased]` updated.
+- `T33` (`v0.1.5` prep) exists only as pending, uncommitted working-tree
+  edits (`VERSION`/`A2A_VERSION` -> `0.1.5`, `CHANGELOG.md` `[0.1.5]`,
+  `README.md`, `docs/ONBOARDING_FA.md`, `.a2a/STATE.md`); awaiting audit
+  and commit. Tag `v0.1.5` not yet cut.
+- Pre-1.0 policy: early development preview, not production-ready; keep
+  `0.x` until the Product Owner explicitly approves `1.0`.
 
 ## Recent Changes (last 4)
 
-- T24b: `a2a cp` checkpoint prompt became a rolling-snapshot prompt; permanent
-  concise-README standard added to prompts/`RULES.md`.
-- T25: `README.md` rewritten into a concise, scannable guide.
-- T26b/T27: Persian `STATE.md` section in `docs/ONBOARDING_FA.md` synced and
-  `[Unreleased]` changelog entries added, then committed.
-- T28: v0.1.4 prep — `VERSION`/`A2A_VERSION` bump, changelog `0.1.4` section and
-  links, README/onboarding release refs synced, this rolling snapshot.
+- `T24b`: rolling-snapshot `a2a cp` prompt + permanent concise-README
+  standard.
+- `T25`–`T27`: streamlined `README.md` rewrite + Persian `STATE.md`
+  onboarding guide and changelog sync.
+- `T28`–`T29`: cut and pushed signed `v0.1.4` early preview.
+- `T30b`–`T32`: skip license files in `a2a start` bundles (Bash 3.2
+  portable, `a2a review` diffs preserved) + changelog update.
+
+## Active Key Decisions
+
+- Single-file Bash CLI; no runtime deps beyond git, curl, coreutils.
+- Strict atomic `@A2A` packets; one packet at a time.
+- Leader autonomously orders routine local commits (`PRE_COMMIT`/`GIT`)
+  after audit; PO asked only for high-impact gates (remote push, tags,
+  releases, `1.0`, breaking/architectural/destructive/security/license
+  changes, ambiguous product trade-offs).
+- Concise signal-only Leader replies (audit/status + next packet).
+- `a2a review` stays manual by PO for audit independence; file-first
+  (`.a2a/out/review.txt`, `review_stat.txt`), prompt-only clipboard.
+- `.a2a/STATE.md` is a `<150`-line rolling snapshot, not an append-only
+  log; full history stays in `git log` and `CHANGELOG.md`.
+- Concise, scannable README standard with restrained signpost emojis.
+- Non-blocking async update check (`curl --max-time 30`, 24h TTL,
+  `A2A_NO_UPDATE_CHECK=1`) + post-update prompt SHA-256 change alerts.
+- Host git/gh config and signing are never modified or bypassed.
 
 ## Files in Play
 
-- `bin/a2a`, `install.sh`, `tests/run_tests.sh`, `VERSION` (`0.1.4`)
-- `.a2a/RULES.md`, `.a2a/STATE.md`
+- `bin/a2a`, `install.sh`, `tests/run_tests.sh` (18 test groups),
+  `VERSION` (`0.1.5` in working tree), `.a2a/RULES.md`, `.a2a/STATE.md`
 - `README.md`, `docs/ONBOARDING_FA.md`, `CHANGELOG.md`, `CONTRIBUTING.md`,
   `SECURITY.md`, `.github/workflows/ci.yml`, `.github/workflows/release.yml`
 
-## Key Decisions
-
-- Single-file Bash binary; no runtime deps beyond git, curl, coreutils.
-- Strict `@A2A` protocol; one atomic packet at a time.
-- Leader orders routine local commits after audit; PO gates high-impact actions
-  (remote push, tags, releases, `1.0`, breaking/architectural/destructive/
-  security/license changes, ambiguous product trade-offs).
-- Concise signal-only Leader replies (audit/status + next packet).
-- `.a2a/out/` always ignored and never committed.
-- Host git/gh config and signing are never modified or bypassed.
-
-## Repository Metadata (GitHub)
-
-- Description: Zero-Ops CLI for orchestrating AI Leader and local coding Agent
-  workflows.
-- Topics: cli, bash, ai-agents, agent-to-agent, developer-tools, git-workflow,
-  zero-ops.
-
 ## Open Issues
 
-- None known; all 18 test groups green on v0.1.4 prep.
+- None known (all 18 test groups green).
 
 ## Next Steps
 
-- Cut signed tag `v0.1.4` (after PO approval) and push `main` + tag.
-- Verify the `v0.1.4` Release workflow assets: `a2a`, `install.sh`, `SHA256SUMS`.
-- Smoke-test `a2a update`, `install.sh --ref v0.1.4`, the async update check, and
-  the post-update prompt-change alert.
+- Audit and commit the pending `T33` `v0.1.5` prep edits.
+- Cut signed tag `v0.1.5`, push `main` + `v0.1.5` (PO already approved
+  the `v0.1.5` release), and verify Release assets (`a2a`, `install.sh`,
+  `SHA256SUMS`).
 - Keep `0.x` until explicit PO approval for `1.0`.
