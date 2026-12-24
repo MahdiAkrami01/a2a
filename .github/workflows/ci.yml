@@ -51,5 +51,9 @@ jobs:
           fi
           (cd "$work" && A2A_NO_CLIP=1 A2A_NO_UPDATE_CHECK=1 ./a2a --plain s < /dev/null > "$work/prompt.out")
           grep -qF "Zero-Ops" "$work/prompt.out"
-          grep -qF "gh repo edit" "$work/prompt.out"
-          grep -qF "standard repository badges (CI, Release, License, runtime)" "$work/prompt.out"
+          grep -qF ".a2a/out/bundle_0.txt" "$work/prompt.out"
+          test -f "$work/.a2a/out/bundle_0.txt"
+          grep -qF "Zero-Ops" "$work/.a2a/out/bundle_0.txt"
+          grep -qF "LIVE GIT STATE" "$work/.a2a/out/bundle_0.txt"
+          grep -qF "gh repo edit" "$work/.a2a/out/bundle_0.txt"
+          grep -qF "standard repository badges (CI, Release, License, runtime)" "$work/.a2a/out/bundle_0.txt"

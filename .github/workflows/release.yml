@@ -64,8 +64,12 @@ jobs:
           fi
           (cd "$standalone" && A2A_NO_CLIP=1 A2A_NO_UPDATE_CHECK=1 ./a2a --plain s < /dev/null > "$standalone/prompt.out")
           grep -qF "Zero-Ops" "$standalone/prompt.out"
-          grep -qF "gh repo edit" "$standalone/prompt.out"
-          grep -qF "standard repository badges (CI, Release, License, runtime)" "$standalone/prompt.out"
+          grep -qF ".a2a/out/bundle_0.txt" "$standalone/prompt.out"
+          test -f "$standalone/.a2a/out/bundle_0.txt"
+          grep -qF "Zero-Ops" "$standalone/.a2a/out/bundle_0.txt"
+          grep -qF "LIVE GIT STATE" "$standalone/.a2a/out/bundle_0.txt"
+          grep -qF "gh repo edit" "$standalone/.a2a/out/bundle_0.txt"
+          grep -qF "standard repository badges (CI, Release, License, runtime)" "$standalone/.a2a/out/bundle_0.txt"
           rm -rf "$standalone"
           cp install.sh "$stage/install.sh"
           (cd "$stage" && sha256sum a2a install.sh > SHA256SUMS)

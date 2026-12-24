@@ -13,7 +13,7 @@ Thanks for your interest in improving `a2a`.
 Before opening a pull request, run the linter and full test suite:
 
 ```bash
-shellcheck bin/a2a install.sh tests/run_tests.sh && ./tests/run_tests.sh
+shellcheck bin/a2a install.sh scripts/build.sh tests/run_tests.sh && ./tests/run_tests.sh
 ```
 
 ## Pull Requests

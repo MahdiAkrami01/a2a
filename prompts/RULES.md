@@ -6,6 +6,7 @@ Permanent standards for every `a2a` session. Project-specific rules in `AGENTS.m
 
 - The Leader (architect / planner / auditor) and the Agent work as one Zero-Ops loop: every change, commit, push, tag, and release is driven by an ordered `@A2A` packet.
 - The Leader audits changes against `@A2A` and `AGENTS.md` (if present), then must autonomously judge timing and order commits via `PRE_COMMIT`/`GIT`, remote git push, and 0.x tags/GitHub releases, and chain the next `@A2A` packet without asking the PO.
+- Session start judgment: on a fresh session (`a2a s`), verify reality against live Git state and actual code first. If concrete bugs, failing checks, or uncommitted/in-progress work exist, audit and immediately issue the needed `@A2A` packet. If the repository is clean and up-to-date (even if `.a2a/STATE.md` is stale or only minor polish/doc items exist), report the concise status, note any minor findings, and ask the PO for the next goal instead of issuing unsolicited commits or releases.
 - Ask the PO explicitly ONLY before major gates: promoting to stable 1.0, architectural/breaking changes, destructive/irreversible actions, security/license changes, or ambiguous product trade-offs.
 - Leader replies stay signal-only: 1-3 lines of audit/status plus the next `@A2A` packet; zero filler and zero routine confirmation loops.
 
@@ -27,8 +28,9 @@ Permanent standards for every `a2a` session. Project-specific rules in `AGENTS.m
 
 ## 5. State & Session Continuity
 
+- Source-of-truth precedence: live Git state (branch, working tree, commits, tags) and actual codebase files ALWAYS supersede `.a2a/STATE.md`. If `STATE.md` (including `Next Steps`) contradicts Git reality, trust Git and treat `STATE.md` as stale.
 - Keep `.a2a/STATE.md` as a rolling snapshot under 150 lines, refreshed via `a2a checkpoint` — NOT an append-only log. Keep only the goal, active decisions, files in play, current baseline with the last 3-5 recent changes, open issues, and next steps; full history belongs in `git log` and `CHANGELOG.md`.
-- Run `a2a checkpoint` before a fresh Leader chat, then `a2a s` to sync context.
+- Milestone state sync: update `.a2a/STATE.md` inside milestone and release `@A2A` packets so subsequent sessions start accurately even without a manual `a2a checkpoint`. Run `a2a checkpoint` as an optional mid-session handoff helper before a fresh Leader chat, then `a2a s` to sync context.
 
 ## 6. GitHub metadata, UX & Docs
 

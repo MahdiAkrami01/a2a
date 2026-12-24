@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-24
+
+> **Early pre-1.0 preview:** `0.2.2` (`v0.2.2`) is an early development release and is **not production-ready**.
+
+### Added
+
+- `.a2a/out/bundle_0.txt` written by `a2a start` with live Git state snapshot, session roles, `@A2A` schema, and global rules.
+- Source-of-truth precedence, milestone state sync, and session-start judgment rules in `prompts/RULES.md`.
+- `test_20_live_git_state_and_bundle_zero` covering live Git state and `bundle_0.txt`.
+
+### Changed
+
+- Concise 3-line `a2a start` clipboard prompt directing the Leader to read `.a2a/out/bundle_0.txt` first.
+- `CONTRIBUTING.md` check command updated to include `scripts/build.sh`.
+
 ## [0.2.1] - 2026-12-24
 
 > **Early pre-1.0 preview:** `0.2.1` (`v0.2.1`) is an early development release and is **not production-ready**.
@@ -132,7 +147,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `.a2a/config` is parsed as plain `KEY=VALUE` data without `eval` or `source`.
 - Bundle and review generation exclude secrets (`.env` and variants, except example templates), lockfiles, `.a2a/out/`, `vendor/`, `node_modules/`, build output, and binary assets.
 
-[Unreleased]: https://github.com/MahdiAkrami01/a2a/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/MahdiAkrami01/a2a/compare/v0.2.2...HEAD
+[0.2.2]: https://github.com/MahdiAkrami01/a2a/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/MahdiAkrami01/a2a/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/MahdiAkrami01/a2a/compare/v0.1.5...v0.2.0
 [0.1.5]: https://github.com/MahdiAkrami01/a2a/compare/v0.1.4...v0.1.5

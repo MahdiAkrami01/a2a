@@ -144,7 +144,7 @@ test_01_version_and_check() {
 }
 
 test_02_start_auto_init_and_init_idempotent() {
-  local d p bundle gi_before state_before config_before count
+  local d p bundle gi_before state_before config_before count bundle0
   d=$(mktemp -d "$WORK/t02.XXXXXX")
   p="$d/project"
   mkdir -p "$p"
@@ -166,41 +166,72 @@ test_02_start_auto_init_and_init_idempotent() {
   assert_not_contains "$bundle" "===== FILE: .a2a/RULES.md ====="
   assert_not_contains "$bundle" "===== FILE: AGENTS.md ====="
 
-  # Global a2a standards are delivered via prompts, not project rule files.
-  assert_contains "$d/start.out" "Zero-Ops"
-  assert_contains "$d/start.out" "manual git, gh, or file edits"
-  assert_contains "$d/start.out" "Gitmoji Conventional Commits"
-  assert_contains "$d/start.out" "Signing protection"
-  assert_contains "$d/start.out" "SemVer 0.x discipline"
-  assert_contains "$d/start.out" "0.1.0"
-  assert_contains "$d/start.out" "not production-ready"
-  assert_contains "$d/start.out" "GitHub metadata, UX & Docs"
-  assert_contains "$d/start.out" "Leader authors all human-facing docs"
-  assert_contains "$d/start.out" "README.md, guides, CONTRIBUTING.md, SECURITY.md"
-  assert_contains "$d/start.out" "verbatim without paraphrasing"
-  assert_contains "$d/start.out" "strictly consumer-focused"
-  assert_contains "$d/start.out" "NEVER include internal PO-Leader discussions"
-  assert_contains "$d/start.out" "centered hero header"
-  assert_contains "$d/start.out" "standard repository badges (CI, Release, License, runtime)"
-  assert_contains "$d/start.out" "dedicated, never-merged top-level sections"
-  assert_contains "$d/start.out" "NEVER merge unrelated sections"
-  assert_contains "$d/start.out" "Adaptive per-project judgment"
-  assert_contains "$d/start.out" "zero filler or flag dumps"
-  assert_contains "$d/start.out" "emojis sparingly as signposts"
-  assert_contains "$d/start.out" "Fluent Persian docs"
-  assert_contains "$d/start.out" "Clean BiDi / RTL readability"
-  assert_contains "$d/start.out" "gh repo edit"
-  assert_contains "$d/start.out" "autonomously judge timing and order commits"
-  assert_contains "$d/start.out" "remote git push, and 0.x tags/GitHub releases"
-  assert_contains "$d/start.out" "promoting to stable 1.0"
-  assert_contains "$d/start.out" "ambiguous product trade-offs"
-  assert_contains "$d/start.out" "signal-only"
-  assert_contains "$d/start.out" "AGENTS.md (if present)"
-  assert_contains "$d/start.out" "global a2a rules live in this prompt"
+  bundle0=".a2a/out/bundle_0.txt"
+  [[ -f "$bundle0" ]] || die "start did not write $bundle0"
+  assert_contains "$bundle0" "Zero-Ops Leader session"
+  assert_contains "$bundle0" "Repo: project"
+  assert_contains "$bundle0" "Bundle: .a2a/out/bundle_1.txt (1 part(s))"
+  assert_contains "$bundle0" "=== LIVE GIT STATE ==="
+  assert_contains "$bundle0" "Working Tree:"
+  assert_contains "$bundle0" "HEAD: (unborn - no commits yet)"
+  assert_contains "$bundle0" "Tags at HEAD: none"
+  assert_contains "$bundle0" "Latest Tag: none"
+  assert_contains "$bundle0" "STATE.md: present (unborn repo)"
+  assert_contains "$bundle0" "Recent Commits (last 5):"
+  assert_contains "$bundle0" "- (no commits yet)"
+  assert_contains "$bundle0" "Roles:"
+  assert_contains "$bundle0" "@A2A packet schema:"
+  assert_contains "$bundle0" "Global a2a rules (global a2a rules live in this file; AGENTS.md (if present) adds project specifics):"
+
+  # Global a2a standards are delivered via bundle_0, not project rule files.
+  assert_contains "$bundle0" "Zero-Ops"
+  assert_contains "$bundle0" "manual git, gh, or file edits"
+  assert_contains "$bundle0" "Gitmoji Conventional Commits"
+  assert_contains "$bundle0" "Signing protection"
+  assert_contains "$bundle0" "SemVer 0.x discipline"
+  assert_contains "$bundle0" "0.1.0"
+  assert_contains "$bundle0" "not production-ready"
+  assert_contains "$bundle0" "GitHub metadata, UX & Docs"
+  assert_contains "$bundle0" "Leader authors all human-facing docs"
+  assert_contains "$bundle0" "README.md, guides, CONTRIBUTING.md, SECURITY.md"
+  assert_contains "$bundle0" "verbatim without paraphrasing"
+  assert_contains "$bundle0" "strictly consumer-focused"
+  assert_contains "$bundle0" "NEVER include internal PO-Leader discussions"
+  assert_contains "$bundle0" "centered hero header"
+  assert_contains "$bundle0" "standard repository badges (CI, Release, License, runtime)"
+  assert_contains "$bundle0" "dedicated, never-merged top-level sections"
+  assert_contains "$bundle0" "NEVER merge unrelated sections"
+  assert_contains "$bundle0" "Adaptive per-project judgment"
+  assert_contains "$bundle0" "zero filler or flag dumps"
+  assert_contains "$bundle0" "emojis sparingly as signposts"
+  assert_contains "$bundle0" "Fluent Persian docs"
+  assert_contains "$bundle0" "Clean BiDi / RTL readability"
+  assert_contains "$bundle0" "gh repo edit"
+  assert_contains "$bundle0" "autonomously judge timing and order commits"
+  assert_contains "$bundle0" "remote git push, and 0.x tags/GitHub releases"
+  assert_contains "$bundle0" "promoting to stable 1.0"
+  assert_contains "$bundle0" "ambiguous product trade-offs"
+  assert_contains "$bundle0" "signal-only"
+  assert_contains "$bundle0" "AGENTS.md (if present)"
+  assert_contains "$bundle0" "global a2a rules live in this file"
+  assert_contains "$bundle0" "Session start judgment"
+  assert_contains "$bundle0" "Source-of-truth precedence"
+  assert_not_contains "$bundle0" ".a2a/RULES.md"
+  assert_not_contains "$bundle0" "NEVER order a commit"
+  assert_not_contains "$bundle0" "Ask the human Product Owner for approval"
+  assert_not_contains "$bundle0" "high-impact gates"
+
+  # Concise clipboard/stdout prompt without inline rules dump.
+  assert_contains "$d/start.out" "Zero-Ops Leader session (Repo: project)."
+  assert_contains "$d/start.out" ".a2a/out/bundle_0.txt"
+  assert_contains "$d/start.out" "Read .a2a/out/bundle_0.txt FIRST"
+  assert_contains "$d/start.out" "strictly follow every rule, role, and @A2A schema defined in it"
+  assert_contains "$d/start.out" "supersede .a2a/STATE.md if stale"
+  assert_contains "$d/start.out" "wrote .a2a/out/bundle_0.txt (rules & git state)"
+  assert_not_contains "$d/start.out" "Gitmoji Conventional Commits"
+  assert_not_contains "$d/start.out" "Signing protection"
+  assert_not_contains "$d/start.out" "NEVER include internal PO-Leader discussions"
   assert_not_contains "$d/start.out" ".a2a/RULES.md"
-  assert_not_contains "$d/start.out" "NEVER order a commit"
-  assert_not_contains "$d/start.out" "Ask the human Product Owner for approval"
-  assert_not_contains "$d/start.out" "high-impact gates"
 
   "$A2A_BIN" checkpoint > "$d/cp.out" 2>&1
   assert_contains "$d/cp.out" "Zero-Ops"
@@ -357,12 +388,13 @@ test_04_start_part_splitting() {
   done
 
   A2A_SIZE=500 "$A2A_BIN" start > "$d/start.out" 2>&1
+  [[ -f .a2a/out/bundle_0.txt ]] || die "start did not create .a2a/out/bundle_0.txt"
 
   local -a parts=()
   while IFS= read -r f; do
     [[ -n "$f" ]] || continue
     parts+=("$f")
-  done < <(find .a2a/out -maxdepth 1 -name 'bundle_*.txt' -print | sort)
+  done < <(find .a2a/out -maxdepth 1 -name 'bundle_*.txt' ! -name 'bundle_0.txt' -print | sort)
 
   count=${#parts[@]}
   (( count >= 2 )) || die "expected multiple bundle parts, got $count"
@@ -456,6 +488,7 @@ test_06_start_incremental() {
 
   "$A2A_BIN" s --changed < /dev/null > "$d/changed.out" 2>&1
   [[ ! -e .a2a/out/bundle_99.txt ]] || die "stale bundle_99.txt was not removed"
+  [[ -f .a2a/out/bundle_0.txt ]] || die "incremental bundle_0.txt not created"
   [[ -f .a2a/out/bundle_1.txt ]] || die "incremental bundle_1.txt not created"
   assert_contains .a2a/out/bundle_1.txt "CHANGED_CONTENT_NEW"
   assert_contains .a2a/out/bundle_1.txt "NEW_FILE_CONTENT"
@@ -463,20 +496,26 @@ test_06_start_incremental() {
   assert_not_contains .a2a/out/bundle_1.txt "LOCK_SECRET"
   assert_not_contains .a2a/out/bundle_1.txt "BASE_UNCHANGED"
   assert_not_contains .a2a/out/bundle_1.txt "DOC_BASE"
+  assert_contains .a2a/out/bundle_0.txt "=== LIVE GIT STATE ==="
+  assert_contains .a2a/out/bundle_0.txt "Changed since:"
+  assert_contains .a2a/out/bundle_0.txt "autonomously judge timing and order commits"
+  assert_contains .a2a/out/bundle_0.txt "remote git push, and 0.x tags/GitHub releases"
+  assert_contains .a2a/out/bundle_0.txt "major gates"
+  assert_contains .a2a/out/bundle_0.txt "promoting to stable 1.0"
+  assert_contains .a2a/out/bundle_0.txt "Leader authors all human-facing docs"
+  assert_contains .a2a/out/bundle_0.txt "verbatim without paraphrasing"
+  assert_contains .a2a/out/bundle_0.txt "NEVER include internal PO-Leader discussions"
+  assert_contains .a2a/out/bundle_0.txt "centered hero header"
+  assert_contains .a2a/out/bundle_0.txt "dedicated, never-merged top-level sections"
+  assert_contains .a2a/out/bundle_0.txt "Adaptive per-project judgment"
+  assert_contains .a2a/out/bundle_0.txt "Clean BiDi / RTL readability"
+  assert_not_contains .a2a/out/bundle_0.txt "routine local commits"
   assert_contains "$d/changed.out" "changed since"
-  assert_contains "$d/changed.out" "Zero-Ops Leader session"
-  assert_contains "$d/changed.out" "autonomously judge timing and order commits"
-  assert_contains "$d/changed.out" "remote git push, and 0.x tags/GitHub releases"
-  assert_contains "$d/changed.out" "major gates"
-  assert_contains "$d/changed.out" "promoting to stable 1.0"
-  assert_contains "$d/changed.out" "Leader authors all human-facing docs"
-  assert_contains "$d/changed.out" "verbatim without paraphrasing"
-  assert_contains "$d/changed.out" "NEVER include internal PO-Leader discussions"
-  assert_contains "$d/changed.out" "centered hero header"
-  assert_contains "$d/changed.out" "dedicated, never-merged top-level sections"
-  assert_contains "$d/changed.out" "Adaptive per-project judgment"
-  assert_contains "$d/changed.out" "Clean BiDi / RTL readability"
+  assert_contains "$d/changed.out" "Zero-Ops Leader context sync"
+  assert_contains "$d/changed.out" ".a2a/out/bundle_0.txt"
+  assert_contains "$d/changed.out" "Read .a2a/out/bundle_0.txt FIRST"
   assert_not_contains "$d/changed.out" "routine local commits"
+  assert_not_contains "$d/changed.out" "Leader authors all human-facing docs"
   after_last=$(cat .git/a2a.last)
   assert_eq "$after_last" "$before_last" "baseline after incremental start"
 
@@ -492,6 +531,7 @@ test_06_start_incremental() {
   assert_eq "$rc" "0" "start --changed with no changes exit"
   assert_contains "$d/empty.out" "no changed files"
   [[ ! -e .a2a/out/bundle_1.txt ]] || die "stale bundle not cleared on empty incremental run"
+  [[ ! -e .a2a/out/bundle_0.txt ]] || die "stale bundle_0 not cleared on empty incremental run"
 
   q="$d/project2"
   mkdir -p "$q/src" "$q/other"
@@ -529,10 +569,15 @@ test_06_start_incremental() {
   assert_not_contains "$d/since_all.txt" "OUTSIDE_SCOPE"
   assert_contains "$d/since.out" "changed since"
   assert_contains "$d/since.out" "$short_base"
-  count=$(find .a2a/out -maxdepth 1 -name 'bundle_*.txt' | wc -l | tr -d ' ')
+  assert_contains "$d/since.out" ".a2a/out/bundle_0.txt"
+  assert_contains .a2a/out/bundle_0.txt "=== LIVE GIT STATE ==="
+  count=$(find .a2a/out -maxdepth 1 -name 'bundle_*.txt' ! -name 'bundle_0.txt' | wc -l | tr -d ' ')
   (( count >= 2 )) || die "--since -s 1K did not split bundles (got $count)"
   for part in .a2a/out/bundle_*.txt; do
     [[ -f "$part" ]] || continue
+    if [[ "$part" == ".a2a/out/bundle_0.txt" ]]; then
+      continue
+    fi
     size=$(wc -c < "$part" | tr -d ' ')
     (( size <= 1024 )) || die "--since part $part exceeds 1024 bytes: $size"
   done
@@ -582,35 +627,48 @@ test_07_checkpoint_and_agent() {
   assert_contains "$d/leader.out" "unknown command"
 
   "$A2A_BIN" s < /dev/null > "$d/s_prompt.out" 2>&1
-  assert_contains "$d/s_prompt.out" "Zero-Ops Leader session"
-  assert_contains "$d/s_prompt.out" "manual git, gh, or file edits"
-  assert_contains "$d/s_prompt.out" "Gitmoji Conventional Commits"
-  assert_contains "$d/s_prompt.out" "0.1.0"
-  assert_contains "$d/s_prompt.out" "not production-ready"
-  assert_contains "$d/s_prompt.out" "topics"
-  assert_contains "$d/s_prompt.out" "GitHub metadata, UX & Docs"
-  assert_contains "$d/s_prompt.out" "Leader authors all human-facing docs"
-  assert_contains "$d/s_prompt.out" "verbatim without paraphrasing"
-  assert_contains "$d/s_prompt.out" "strictly consumer-focused"
-  assert_contains "$d/s_prompt.out" "NEVER include internal PO-Leader discussions"
-  assert_contains "$d/s_prompt.out" "centered hero header"
-  assert_contains "$d/s_prompt.out" "standard repository badges (CI, Release, License, runtime)"
-  assert_contains "$d/s_prompt.out" "dedicated, never-merged top-level sections"
-  assert_contains "$d/s_prompt.out" "NEVER merge unrelated sections"
-  assert_contains "$d/s_prompt.out" "Adaptive per-project judgment"
-  assert_contains "$d/s_prompt.out" "zero filler or flag dumps"
-  assert_contains "$d/s_prompt.out" "emojis sparingly as signposts"
-  assert_contains "$d/s_prompt.out" "Clean BiDi / RTL readability"
-  assert_contains "$d/s_prompt.out" "gh repo edit"
-  assert_contains "$d/s_prompt.out" "Signing protection"
-  assert_contains "$d/s_prompt.out" "autonomously judge timing and order commits"
-  assert_contains "$d/s_prompt.out" "remote git push, and 0.x tags/GitHub releases"
-  assert_contains "$d/s_prompt.out" "major gates"
-  assert_contains "$d/s_prompt.out" "promoting to stable 1.0"
-  assert_contains "$d/s_prompt.out" "ambiguous product trade-offs"
-  assert_contains "$d/s_prompt.out" "signal-only"
-  assert_not_contains "$d/s_prompt.out" "NEVER order a commit"
-  assert_not_contains "$d/s_prompt.out" "routine local commits"
+  [[ -f .a2a/out/bundle_0.txt ]] || die "s did not write .a2a/out/bundle_0.txt"
+  assert_contains .a2a/out/bundle_0.txt "Zero-Ops Leader session"
+  assert_contains .a2a/out/bundle_0.txt "=== LIVE GIT STATE ==="
+  assert_contains .a2a/out/bundle_0.txt "manual git, gh, or file edits"
+  assert_contains .a2a/out/bundle_0.txt "Gitmoji Conventional Commits"
+  assert_contains .a2a/out/bundle_0.txt "0.1.0"
+  assert_contains .a2a/out/bundle_0.txt "not production-ready"
+  assert_contains .a2a/out/bundle_0.txt "topics"
+  assert_contains .a2a/out/bundle_0.txt "GitHub metadata, UX & Docs"
+  assert_contains .a2a/out/bundle_0.txt "Leader authors all human-facing docs"
+  assert_contains .a2a/out/bundle_0.txt "verbatim without paraphrasing"
+  assert_contains .a2a/out/bundle_0.txt "strictly consumer-focused"
+  assert_contains .a2a/out/bundle_0.txt "NEVER include internal PO-Leader discussions"
+  assert_contains .a2a/out/bundle_0.txt "centered hero header"
+  assert_contains .a2a/out/bundle_0.txt "standard repository badges (CI, Release, License, runtime)"
+  assert_contains .a2a/out/bundle_0.txt "dedicated, never-merged top-level sections"
+  assert_contains .a2a/out/bundle_0.txt "NEVER merge unrelated sections"
+  assert_contains .a2a/out/bundle_0.txt "Adaptive per-project judgment"
+  assert_contains .a2a/out/bundle_0.txt "zero filler or flag dumps"
+  assert_contains .a2a/out/bundle_0.txt "emojis sparingly as signposts"
+  assert_contains .a2a/out/bundle_0.txt "Clean BiDi / RTL readability"
+  assert_contains .a2a/out/bundle_0.txt "gh repo edit"
+  assert_contains .a2a/out/bundle_0.txt "Signing protection"
+  assert_contains .a2a/out/bundle_0.txt "autonomously judge timing and order commits"
+  assert_contains .a2a/out/bundle_0.txt "remote git push, and 0.x tags/GitHub releases"
+  assert_contains .a2a/out/bundle_0.txt "major gates"
+  assert_contains .a2a/out/bundle_0.txt "promoting to stable 1.0"
+  assert_contains .a2a/out/bundle_0.txt "ambiguous product trade-offs"
+  assert_contains .a2a/out/bundle_0.txt "signal-only"
+  assert_contains .a2a/out/bundle_0.txt "global a2a rules live in this file"
+  assert_contains .a2a/out/bundle_0.txt "Session start judgment"
+  assert_contains .a2a/out/bundle_0.txt "Source-of-truth precedence"
+  assert_not_contains .a2a/out/bundle_0.txt ".a2a/RULES.md"
+  assert_not_contains .a2a/out/bundle_0.txt "NEVER order a commit"
+  assert_not_contains .a2a/out/bundle_0.txt "routine local commits"
+  assert_not_contains .a2a/out/bundle_0.txt "high-impact gates"
+  assert_contains "$d/s_prompt.out" "Zero-Ops Leader session (Repo:"
+  assert_contains "$d/s_prompt.out" ".a2a/out/bundle_0.txt"
+  assert_contains "$d/s_prompt.out" "Read .a2a/out/bundle_0.txt FIRST"
+  assert_contains "$d/s_prompt.out" "strictly follow every rule, role, and @A2A schema defined in it"
+  assert_not_contains "$d/s_prompt.out" "Gitmoji Conventional Commits"
+  assert_not_contains "$d/s_prompt.out" "NEVER include internal PO-Leader discussions"
   assert_not_contains "$d/s_prompt.out" "high-impact gates"
 
   "$A2A_BIN" r > "$d/r_prompt.out" 2>&1
@@ -798,35 +856,39 @@ test_09_config_and_max_size() {
   done
 
   "$A2A_BIN" start < /dev/null > "$d/start_saved.out" 2>&1
+  [[ -f .a2a/out/bundle_0.txt ]] || die "start did not write bundle_0.txt"
   assert_contains .a2a/out/bundle_1.txt "Part Limit: 1024 bytes"
-  count=$(find .a2a/out -maxdepth 1 -name 'bundle_*.txt' | wc -l | tr -d ' ')
+  count=$(find .a2a/out -maxdepth 1 -name 'bundle_*.txt' ! -name 'bundle_0.txt' | wc -l | tr -d ' ')
   (( count >= 2 )) || die "saved 1KB limit did not split bundles (got $count)"
   for part in .a2a/out/bundle_*.txt; do
     [[ -f "$part" ]] || continue
+    if [[ "$part" == ".a2a/out/bundle_0.txt" ]]; then
+      continue
+    fi
     size=$(wc -c < "$part" | tr -d ' ')
     (( size <= 1024 )) || die "saved-limit part $part exceeds 1024 bytes: $size"
   done
 
   A2A_SIZE=5KB "$A2A_BIN" start < /dev/null > "$d/start_env.out" 2>&1
   assert_contains .a2a/out/bundle_1.txt "Part Limit: 5120 bytes"
-  count=$(find .a2a/out -maxdepth 1 -name 'bundle_*.txt' | wc -l | tr -d ' ')
+  count=$(find .a2a/out -maxdepth 1 -name 'bundle_*.txt' ! -name 'bundle_0.txt' | wc -l | tr -d ' ')
   assert_eq "$count" "1" "part count with A2A_SIZE=5KB"
 
   A2A_SIZE="" "$A2A_BIN" start < /dev/null > "$d/start_empty_env.out" 2>&1
-  count=$(find .a2a/out -maxdepth 1 -name 'bundle_*.txt' | wc -l | tr -d ' ')
+  count=$(find .a2a/out -maxdepth 1 -name 'bundle_*.txt' ! -name 'bundle_0.txt' | wc -l | tr -d ' ')
   (( count >= 2 )) || die "empty A2A_SIZE did not fall back to saved config"
 
   A2A_SIZE=5KB "$A2A_BIN" start -s 1KB < /dev/null > "$d/start_cli.out" 2>&1
   assert_contains .a2a/out/bundle_1.txt "Part Limit: 1024 bytes"
-  count=$(find .a2a/out -maxdepth 1 -name 'bundle_*.txt' | wc -l | tr -d ' ')
+  count=$(find .a2a/out -maxdepth 1 -name 'bundle_*.txt' ! -name 'bundle_0.txt' | wc -l | tr -d ' ')
   (( count >= 2 )) || die "CLI -s 1KB did not override env"
 
   A2A_SIZE=1KB "$A2A_BIN" start --size=5KB < /dev/null > "$d/start_cli_eq.out" 2>&1
-  count=$(find .a2a/out -maxdepth 1 -name 'bundle_*.txt' | wc -l | tr -d ' ')
+  count=$(find .a2a/out -maxdepth 1 -name 'bundle_*.txt' ! -name 'bundle_0.txt' | wc -l | tr -d ' ')
   assert_eq "$count" "1" "CLI --size=5KB should produce one part"
 
   esc=$'\033'
-  if grep -q "$esc" .a2a/config .a2a/STATE.md .a2a/out/bundle_1.txt; then
+  if grep -q "$esc" .a2a/config .a2a/STATE.md .a2a/out/bundle_0.txt .a2a/out/bundle_1.txt; then
     die "generated files contain ANSI escapes"
   fi
 
@@ -838,18 +900,21 @@ test_09_config_and_max_size() {
   done
   "$A2A_BIN" s --changed < /dev/null > "$d/changed_saved.out" 2>&1
   assert_contains .a2a/out/bundle_1.txt "Part Limit: 1024 bytes"
-  count=$(find .a2a/out -maxdepth 1 -name 'bundle_*.txt' | wc -l | tr -d ' ')
+  count=$(find .a2a/out -maxdepth 1 -name 'bundle_*.txt' ! -name 'bundle_0.txt' | wc -l | tr -d ' ')
   (( count >= 2 )) || die "incremental start did not use saved 1KB limit"
   A2A_SIZE=5KB "$A2A_BIN" s --changed < /dev/null > "$d/changed_env.out" 2>&1
-  count=$(find .a2a/out -maxdepth 1 -name 'bundle_*.txt' | wc -l | tr -d ' ')
+  count=$(find .a2a/out -maxdepth 1 -name 'bundle_*.txt' ! -name 'bundle_0.txt' | wc -l | tr -d ' ')
   assert_eq "$count" "1" "incremental start with A2A_SIZE=5KB should produce one part"
 
   A2A_SIZE=5KB "$A2A_BIN" s --changed -s 1K < /dev/null > "$d/changed_cli.out" 2>&1
   assert_contains .a2a/out/bundle_1.txt "Part Limit: 1024 bytes"
-  count=$(find .a2a/out -maxdepth 1 -name 'bundle_*.txt' | wc -l | tr -d ' ')
+  count=$(find .a2a/out -maxdepth 1 -name 'bundle_*.txt' ! -name 'bundle_0.txt' | wc -l | tr -d ' ')
   (( count >= 2 )) || die "incremental -s 1K CLI override did not split bundles"
   for part in .a2a/out/bundle_*.txt; do
     [[ -f "$part" ]] || continue
+    if [[ "$part" == ".a2a/out/bundle_0.txt" ]]; then
+      continue
+    fi
     size=$(wc -c < "$part" | tr -d ' ')
     (( size <= 1024 )) || die "incremental -s 1K part $part exceeds 1024 bytes: $size"
   done
@@ -1151,16 +1216,16 @@ EOF
   assert_contains "$out" "copied to clipboard"
   assert_contains "$out" "Leader session prompt copied to clipboard"
   [[ -s "$clip_out" ]] || die "s did not write clipboard payload"
-  assert_contains "$clip_out" "Zero-Ops Leader session"
-  assert_contains "$clip_out" "autonomously judge timing and order commits"
-  assert_contains "$clip_out" "0.x tags/GitHub releases"
-  assert_contains "$clip_out" "Leader authors all human-facing docs"
-  assert_contains "$clip_out" "NEVER include internal PO-Leader discussions"
-  assert_contains "$clip_out" "centered hero header"
-  assert_contains "$clip_out" "standard repository badges (CI, Release, License, runtime)"
-  assert_contains "$clip_out" "dedicated, never-merged top-level sections"
-  assert_contains "$clip_out" "Adaptive per-project judgment"
-  assert_contains "$clip_out" "Clean BiDi / RTL readability"
+  assert_contains "$clip_out" "Zero-Ops Leader session (Repo: project)."
+  assert_contains "$clip_out" ".a2a/out/bundle_0.txt"
+  assert_contains "$clip_out" "Read .a2a/out/bundle_0.txt FIRST"
+  assert_contains "$clip_out" "strictly follow every rule, role, and @A2A schema defined in it"
+  assert_contains "$clip_out" "supersede .a2a/STATE.md if stale"
+  assert_not_contains "$clip_out" "Gitmoji Conventional Commits"
+  assert_not_contains "$clip_out" "Leader authors all human-facing docs"
+  [[ -f .a2a/out/bundle_0.txt ]] || die "s did not write bundle_0.txt"
+  assert_contains .a2a/out/bundle_0.txt "Gitmoji Conventional Commits"
+  assert_contains .a2a/out/bundle_0.txt "=== LIVE GIT STATE ==="
 
   printf 'CLIP_DIRTY\n' >> a.txt
   clip_out="$d/r.clip"
@@ -1214,16 +1279,20 @@ test_15_clean_out_padding_and_skips() {
   printf 'DIRTY_TRACKED\n' >> tracked.txt
   printf 'LICENSE_TRACKED_EDIT_SECRET\n' >> LICENSE
   mkdir -p .a2a/out
+  printf 'stale\n' > .a2a/out/bundle_0.txt
   printf 'stale\n' > .a2a/out/bundle_1.txt
   printf 'stale\n' > .a2a/out/bundle_2.txt
   "$A2A_BIN" r > "$d/r_dirty.out" 2>&1
+  [[ ! -e .a2a/out/bundle_0.txt ]] || die "review dirty did not remove stale bundle_0.txt"
   [[ ! -e .a2a/out/bundle_1.txt ]] || die "review dirty did not remove stale bundle_1.txt"
   [[ ! -e .a2a/out/bundle_2.txt ]] || die "review dirty did not remove stale bundle_2.txt"
   assert_contains .a2a/out/review.txt "LICENSE_TRACKED_EDIT_SECRET"
   git checkout -q -- tracked.txt LICENSE
+  printf 'stale\n' > .a2a/out/bundle_0.txt
   printf 'stale\n' > .a2a/out/bundle_1.txt
   printf 'stale\n' > .a2a/out/bundle_2.txt
   "$A2A_BIN" r > "$d/r_clean.out" 2>&1
+  [[ ! -e .a2a/out/bundle_0.txt ]] || die "review clean did not remove stale bundle_0.txt"
   [[ ! -e .a2a/out/bundle_1.txt ]] || die "review clean did not remove stale bundle_1.txt"
   [[ ! -e .a2a/out/bundle_2.txt ]] || die "review clean did not remove stale bundle_2.txt"
   [[ -f .a2a/out/review.txt ]] || die "review clean did not write review.txt"
@@ -1249,6 +1318,7 @@ test_15_clean_out_padding_and_skips() {
   "$A2A_BIN" s < /dev/null > "$d/s_clean.out" 2>&1
   [[ ! -e .a2a/out/review.txt ]] || die "start did not remove stale review.txt"
   [[ ! -e .a2a/out/review_stat.txt ]] || die "start did not remove stale review_stat.txt"
+  [[ -f .a2a/out/bundle_0.txt ]] || die "start did not write bundle_0.txt"
   [[ -f .a2a/out/bundle_1.txt ]] || die "start did not write bundle_1.txt"
   all="$d/bundle_all.txt"
   cat .a2a/out/bundle_*.txt > "$all"
@@ -1289,7 +1359,7 @@ test_15_clean_out_padding_and_skips() {
   [[ -f .a2a/out/bundle_01.txt ]] || die "expected bundle_01.txt for >9 parts"
   [[ -f .a2a/out/bundle_10.txt ]] || die "expected bundle_10.txt for >9 parts"
   [[ ! -e .a2a/out/bundle_1.txt ]] || die "unpadded bundle_1.txt should not exist"
-  assert_contains "$d/big.out" "Bundle: .a2a/out/bundle_01.txt"
+  assert_contains "$d/big.out" "starting at .a2a/out/bundle_01.txt"
   assert_contains "$d/big.err" "largest included files:"
   assert_contains "$d/big.err" "zz_largest.txt"
 
@@ -1316,7 +1386,7 @@ test_15_clean_out_padding_and_skips() {
   "$A2A_BIN" --no-clip s -s 200B < /dev/null > "$d/hundred.out" 2>&1
   [[ -f .a2a/out/bundle_001.txt ]] || die "expected bundle_001.txt for >=100 parts"
   [[ ! -e .a2a/out/bundle_01.txt ]] || die "padded bundle_01.txt should not exist for >=100 parts"
-  assert_contains "$d/hundred.out" "Bundle: .a2a/out/bundle_001.txt"
+  assert_contains "$d/hundred.out" "starting at .a2a/out/bundle_001.txt"
 }
 
 test_16_update_progress_ux() {
@@ -1692,17 +1762,23 @@ test_19_build_standalone_and_raw_install() {
   [[ ! -e "$d/prompts/RULES.md" ]] || die "isolated parent unexpectedly has prompts/RULES.md"
   st_out="$d/standalone_s.out"
   ( cd "$work" && A2A_NO_CLIP=1 A2A_NO_UPDATE_CHECK=1 "$standalone/a2a" --plain s < /dev/null > "$st_out" 2> "$d/standalone_s.err" )
+  [[ -f "$work/.a2a/out/bundle_0.txt" ]] || die "standalone start did not write bundle_0.txt"
   while IFS= read -r line || [[ -n "$line" ]]; do
     [[ -n "$line" ]] || continue
-    assert_contains "$st_out" "$line"
+    assert_contains "$work/.a2a/out/bundle_0.txt" "$line"
   done < "$REPO_ROOT/prompts/RULES.md"
-  assert_contains "$st_out" "gh repo edit"
-  assert_contains "$st_out" "standard repository badges (CI, Release, License, runtime)"
-  assert_contains "$st_out" "whenever \`README.md\` changes"
-  assert_contains "$st_out" "centered hero header"
-  assert_contains "$st_out" "dedicated, never-merged top-level sections"
-  assert_contains "$st_out" "Adaptive per-project judgment"
-  assert_contains "$st_out" "Clean BiDi / RTL readability"
+  assert_contains "$work/.a2a/out/bundle_0.txt" "=== LIVE GIT STATE ==="
+  assert_contains "$work/.a2a/out/bundle_0.txt" "gh repo edit"
+  assert_contains "$work/.a2a/out/bundle_0.txt" "standard repository badges (CI, Release, License, runtime)"
+  assert_contains "$work/.a2a/out/bundle_0.txt" "whenever \`README.md\` changes"
+  assert_contains "$work/.a2a/out/bundle_0.txt" "centered hero header"
+  assert_contains "$work/.a2a/out/bundle_0.txt" "dedicated, never-merged top-level sections"
+  assert_contains "$work/.a2a/out/bundle_0.txt" "Adaptive per-project judgment"
+  assert_contains "$work/.a2a/out/bundle_0.txt" "Clean BiDi / RTL readability"
+  assert_contains "$st_out" "Zero-Ops Leader session"
+  assert_contains "$st_out" ".a2a/out/bundle_0.txt"
+  assert_contains "$st_out" "Read .a2a/out/bundle_0.txt FIRST"
+  assert_not_contains "$st_out" "gh repo edit"
 
   # Dev-mode binary without sibling prompts/RULES.md must fail clearly.
   mkdir -p "$d/devnode"
@@ -1712,6 +1788,9 @@ test_19_build_standalone_and_raw_install() {
   ( cd "$d/devnode" && A2A_NO_CLIP=1 A2A_NO_UPDATE_CHECK=1 ./a2a --plain s < /dev/null > "$d/dev_s.out" 2> "$d/dev_s.err" ) || rc=$?
   (( rc != 0 )) || die "dev binary without prompts/RULES.md should fail"
   assert_contains "$d/dev_s.err" "missing global rules"
+  assert_not_contains "$d/dev_s.out" "wrote .a2a/out/bundle_0.txt"
+  [[ ! -e "$d/devnode/.a2a/out/bundle_0.txt" ]] || die "dev failure should not create bundle_0.txt"
+  assert_eq "$(find "$d/devnode/.a2a/out" -maxdepth 1 -name '.bundle_0.*' -print)" "" "dev failure leftover bundle temp"
 
   # install.sh raw-branch fallback embeds prompts/RULES.md.
   root="$d/server"
@@ -1754,11 +1833,76 @@ test_19_build_standalone_and_raw_install() {
   mkdir -p "$riwork"
   rawout="$d/raw_s.out"
   ( cd "$riwork" && A2A_NO_CLIP=1 A2A_NO_UPDATE_CHECK=1 "$rawbin" --plain s < /dev/null > "$rawout" 2> "$d/raw_s.err" )
+  [[ -f "$riwork/.a2a/out/bundle_0.txt" ]] || die "raw install start did not write bundle_0.txt"
   while IFS= read -r line || [[ -n "$line" ]]; do
     [[ -n "$line" ]] || continue
-    assert_contains "$rawout" "$line"
+    assert_contains "$riwork/.a2a/out/bundle_0.txt" "$line"
   done < "$REPO_ROOT/prompts/RULES.md"
   assert_contains "$rawout" "Zero-Ops"
+  assert_contains "$rawout" ".a2a/out/bundle_0.txt"
+  assert_not_contains "$rawout" "gh repo edit"
+}
+
+test_20_live_git_state_and_bundle_zero() {
+  local d p stub clip_out out lines short
+  d=$(mktemp -d "$WORK/t20.XXXXXX")
+  p="$d/project"
+  mkdir -p "$p"
+  cd "$p" || exit 1
+
+  "$A2A_BIN" init -y > "$d/init.out" 2>&1
+  printf 'HELLO\n' > a.txt
+  git add -A
+  git commit -q -m "initial commit"
+  git tag v0.2.1
+
+  "$A2A_BIN" start < /dev/null > "$d/start_fresh.out" 2>&1
+  [[ -f .a2a/out/bundle_0.txt ]] || die "start did not write bundle_0.txt"
+  assert_contains .a2a/out/bundle_0.txt "=== LIVE GIT STATE ==="
+  assert_contains .a2a/out/bundle_0.txt "Working Tree: clean"
+  assert_contains .a2a/out/bundle_0.txt "Tags at HEAD: v0.2.1"
+  assert_contains .a2a/out/bundle_0.txt "Latest Tag: v0.2.1"
+  assert_contains .a2a/out/bundle_0.txt "STATE.md: fresh (updated at HEAD)"
+  assert_contains .a2a/out/bundle_0.txt "Recent Commits (last 5):"
+  short=$(git rev-parse --short HEAD)
+  assert_contains .a2a/out/bundle_0.txt "  - ${short} "
+  assert_contains .a2a/out/bundle_0.txt "initial commit"
+
+  printf 'SECOND\n' >> a.txt
+  git add -A
+  git commit -q -m "second commit"
+  "$A2A_BIN" start < /dev/null > "$d/start_stale.out" 2>&1
+  assert_contains .a2a/out/bundle_0.txt "STATE.md: stale (1 commit(s) behind HEAD; last updated at "
+  assert_contains .a2a/out/bundle_0.txt "Tags at HEAD: none"
+  assert_contains .a2a/out/bundle_0.txt "Latest Tag: v0.2.1"
+
+  printf 'DIRTY\n' >> a.txt
+  printf '\n- dirty state edit\n' >> .a2a/STATE.md
+  "$A2A_BIN" start < /dev/null > "$d/start_dirty.out" 2>&1
+  assert_contains .a2a/out/bundle_0.txt "Working Tree: dirty"
+  assert_contains .a2a/out/bundle_0.txt "STATE.md: modified (uncommitted changes)"
+
+  stub="$d/bin"
+  mkdir -p "$stub"
+  cat > "$stub/wl-copy" <<'EOF'
+#!/usr/bin/env bash
+cat > "$CLIP_STUB_OUT"
+EOF
+  chmod 0755 "$stub/wl-copy"
+  clip_out="$d/s.clip"
+  out="$d/s_clip.out"
+  env -u A2A_NO_CLIP A2A_COLOR=never PATH="$stub:$PATH" WAYLAND_DISPLAY=wayland-0 CLIP_STUB_OUT="$clip_out" \
+    "$A2A_BIN" s < /dev/null > "$out" 2> "$d/s_clip.err"
+  [[ -s "$clip_out" ]] || die "s did not write clipboard prompt"
+  lines=$(wc -l < "$clip_out" | tr -d ' ')
+  (( lines > 0 && lines <= 6 )) || die "clipboard prompt not concise: $lines line(s)"
+  assert_contains "$clip_out" "Zero-Ops Leader session (Repo: project)."
+  assert_contains "$clip_out" ".a2a/out/bundle_0.txt"
+  assert_contains "$clip_out" "Read .a2a/out/bundle_0.txt FIRST"
+  assert_contains "$clip_out" "strictly follow every rule, role, and @A2A schema defined in it"
+  assert_contains "$clip_out" "Live git state and actual code always supersede .a2a/STATE.md if stale."
+  assert_not_contains "$clip_out" "Gitmoji Conventional Commits"
+  assert_not_contains "$clip_out" "prompts/RULES.md"
 }
 
 FAILED=0
@@ -1799,6 +1943,7 @@ run_test "16 update progress UX" test_16_update_progress_ux
 run_test "17 async update check and notice" test_17_async_update_check
 run_test "18 prompt change notice" test_18_prompt_change_notice
 run_test "19 build standalone and raw install embed rules" test_19_build_standalone_and_raw_install
+run_test "20 live git state and bundle zero" test_20_live_git_state_and_bundle_zero
 
 if (( FAILED > 0 )); then
   printf '%d test(s) failed\n' "$FAILED" >&2

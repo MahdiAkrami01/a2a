@@ -4,7 +4,7 @@
 - Stack: generic
 - VERIFY: `shellcheck bin/a2a install.sh scripts/build.sh tests/run_tests.sh && ./tests/run_tests.sh`
 - License: AGPL-3.0-or-later
-- Updated: 2026-12-24 (T43: rolling-snapshot checkpoint for `v0.2.1` release prep)
+- Updated: 2026-12-24 (T47: v0.2.2 released, tagged, pushed)
 
 ## Goal & Stack
 
@@ -15,45 +15,51 @@ with zero manual git, gh, or file operations.
 
 ## Baseline
 
-- `v0.2.1` release prep on `main`; `v0.2.0` is already tagged/pushed.
-- `VERSION` and `A2A_VERSION` are `0.2.1`; `CHANGELOG.md` keeps an empty
-  `[Unreleased]` above `[0.2.1] - 2026-12-24` with the pre-1.0 warning and
-  updated compare links.
+- `v0.2.2` is released, tagged (`v0.2.2`), and pushed on `main`
+  (previously `v0.2.1`).
+- `VERSION` and `A2A_VERSION` are `0.2.2`; `CHANGELOG.md` has `[0.2.2] - 2026-12-24`
+  with an empty `[Unreleased]` above it; `docs/ONBOARDING_FA.md` targets `v0.2.2`.
 - Pre-1.0 policy: early development preview, not production-ready; stay on
   `0.x` until the Product Owner explicitly approves `1.0`.
 
-## Recent Changes (last 4)
+## Recent Changes (last 5)
 
-- `T36b`–`T40`: removed `.a2a/RULES.md` and `a2a leader`; optional root
-  `AGENTS.md`; `v0.2.0` release.
-- `T41`: externalized `prompts/RULES.md`; added `scripts/build.sh`
-  standalone embedding in CI, Release, and `install.sh`.
-- `T42`: redesigned `README.md` (centered hero header, badges, dedicated
-  sections); added permanent README layout, GitHub metadata sync, and
-  BiDi/RTL readability rules.
-- `T43`: `v0.2.1` release prep.
+- `T42`: optional root `AGENTS.md`, external `prompts/RULES.md`,
+  `scripts/build.sh` standalone embedding.
+- `T44`: released/tagged/pushed `v0.2.1` and synced GitHub metadata.
+- `T45`: `bundle_0.txt` (rules + live Git state), concise `a2a s` clipboard
+  prompt, truth-precedence/session-start rules, CI/test updates, and
+  `CONTRIBUTING.md` check-command fix.
+- `T46`: atomic `bundle_0.txt` write ordering (`tmp0` in `.a2a/out`, "wrote"
+  message only after `mv`), dev-failure test assertions, `v0.2.2` changelog
+  and Persian onboarding guide.
+- `T47`: fixed plain install URLs in `docs/ONBOARDING_FA.md`; released,
+  tagged, and pushed `v0.2.2` on `main`.
 
 ## Active Key Decisions
 
 - Global dev rules live in `prompts/RULES.md` and embed into standalone
-  binaries via `scripts/build.sh`.
-- `.a2a/` holds only `config`, `STATE.md`, `out/`.
-- Optional project rules live in root `AGENTS.md`.
+  binaries via `scripts/build.sh`; `a2a s` writes them to
+  `.a2a/out/bundle_0.txt` with live Git state instead of inlining in chat.
+- Live Git state and actual code always supersede `.a2a/STATE.md`.
+- `.a2a/` holds only `config`, `STATE.md`, `out/`; optional project rules live
+  in root `AGENTS.md`.
 - Leader autonomously orders commits, `git push`, and `0.x` tags/releases
   after audit; PO gates apply only for `1.0`, breaking/architectural/
   destructive/security/license changes, or ambiguous trade-offs.
-- Leader authors consumer-only docs verbatim with a centered hero README
-  structure and synced GitHub repo metadata.
-- BiDi/RTL readability is enforced for RTL chats.
+- Leader authors consumer-only docs verbatim with a centered hero README and
+  synced GitHub metadata; BiDi/RTL readability is enforced for RTL chats.
 - Host git/gh config and signing are never modified or bypassed.
+- `bundle_0.txt` is written to a same-filesystem temp file and moved into
+  place atomically; no "wrote" claim if `print_global_rules` fails.
 
 ## Files in Play
 
-- `VERSION` (`0.2.1`), `bin/a2a` (`A2A_VERSION="0.2.1"`), `.a2a/STATE.md`
-- `CHANGELOG.md`, `docs/ONBOARDING_FA.md`
-- Reference only (not modified here): `prompts/RULES.md`,
-  `scripts/build.sh`, `install.sh`, `tests/run_tests.sh`, `README.md`,
-  `CONTRIBUTING.md`, `SECURITY.md`, `.github/workflows/*`
+- `bin/a2a`: `A2A_VERSION` 0.2.2, `cmd_start` atomic `bundle_0.txt` write
+- `VERSION`: 0.2.2
+- `CHANGELOG.md`: `v0.2.2` section + compare links
+- `docs/ONBOARDING_FA.md`: verbatim `v0.2.2` Persian guide
+- `tests/run_tests.sh`: `test_19` dev-mode failure assertions
 
 ## Open Issues
 
@@ -61,7 +67,4 @@ with zero manual git, gh, or file operations.
 
 ## Next Steps
 
-- Commit, tag, and push `v0.2.1`.
-- Sync GitHub repo description and topics via `gh repo edit`.
-- Verify Release assets (`a2a`, `install.sh`, `SHA256SUMS`).
-- Keep `0.x` until explicit PO approval for `1.0`.
+- Continue `0.x` development; keep `0.x` until explicit PO approval for `1.0`.
