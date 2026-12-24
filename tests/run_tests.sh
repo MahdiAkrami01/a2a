@@ -140,7 +140,7 @@ test_01_version_and_check() {
 }
 
 test_02_start_auto_init_and_init_idempotent() {
-  local d p bundle gi_before rules_before state_before count
+  local d p bundle gi_before state_before config_before count
   d=$(mktemp -d "$WORK/t02.XXXXXX")
   p="$d/project"
   mkdir -p "$p"
@@ -151,49 +151,89 @@ test_02_start_auto_init_and_init_idempotent() {
   [[ -d .git ]] || die "start did not initialize git"
   [[ -f .gitignore ]] || die "start did not create .gitignore"
   assert_line_present .gitignore ".a2a/out/"
-  [[ -f .a2a/RULES.md ]] || die "start did not create .a2a/RULES.md"
   [[ -f .a2a/STATE.md ]] || die "start did not create .a2a/STATE.md"
+  [[ -f .a2a/config ]] || die "start did not create .a2a/config"
+  [[ ! -e .a2a/RULES.md ]] || die "start should not create .a2a/RULES.md"
+  [[ ! -e AGENTS.md ]] || die "start should not create AGENTS.md"
   assert_contains .a2a/STATE.md "a2a checkpoint"
-  assert_contains .a2a/RULES.md "## Permanent Project Standards & Red Lines"
-  assert_contains .a2a/RULES.md "Zero-Ops"
-  assert_contains .a2a/RULES.md "Gitmoji Conventional Commits"
-  assert_contains .a2a/RULES.md "No host git/gh config tampering or signing bypass"
-  assert_contains .a2a/RULES.md "SemVer 0.x discipline"
-  assert_contains .a2a/RULES.md "0.1.0"
-  assert_contains .a2a/RULES.md "not production-ready"
-  assert_contains .a2a/RULES.md "GitHub metadata"
-  assert_contains .a2a/RULES.md "concise, scannable, user-focused"
-  assert_contains .a2a/RULES.md "value prop, quick start, workflow, setup, links"
-  assert_contains .a2a/RULES.md "no filler, X-vs-Y, or flag dumps (--help/docs)"
-  assert_contains .a2a/RULES.md "emojis sparingly, tastefully as signposts"
-  assert_contains .a2a/RULES.md "Fluent Persian docs"
-  assert_contains .a2a/RULES.md "Autonomous leadership & concise output"
-  assert_contains .a2a/RULES.md "autonomously orders routine local commits"
-  assert_contains .a2a/RULES.md "high-impact gates"
-  assert_contains .a2a/RULES.md "signal-only"
-  assert_not_contains .a2a/RULES.md "NEVER order a commit"
-  assert_not_contains .a2a/RULES.md "Ask the human Product Owner for approval"
   bundle=".a2a/out/bundle_1.txt"
   [[ -f "$bundle" ]] || die "start did not write $bundle"
   assert_contains "$bundle" "===== FILE: .a2a/STATE.md ====="
-  assert_contains "$bundle" "===== FILE: .a2a/RULES.md ====="
+  assert_not_contains "$bundle" "===== FILE: .a2a/RULES.md ====="
+  assert_not_contains "$bundle" "===== FILE: AGENTS.md ====="
 
-  printf '\n- custom edit\n' >> .a2a/RULES.md
+  # Global a2a standards are delivered via prompts, not project rule files.
+  assert_contains "$d/start.out" "Zero-Ops"
+  assert_contains "$d/start.out" "manual git, gh, or file edits"
+  assert_contains "$d/start.out" "Gitmoji Conventional Commits"
+  assert_contains "$d/start.out" "Signing protection"
+  assert_contains "$d/start.out" "SemVer 0.x discipline"
+  assert_contains "$d/start.out" "0.1.0"
+  assert_contains "$d/start.out" "not production-ready"
+  assert_contains "$d/start.out" "GitHub metadata, UX & Docs"
+  assert_contains "$d/start.out" "Leader authors all human-facing docs"
+  assert_contains "$d/start.out" "README.md, guides, CONTRIBUTING.md, SECURITY.md"
+  assert_contains "$d/start.out" "verbatim without paraphrasing"
+  assert_contains "$d/start.out" "strictly consumer-focused"
+  assert_contains "$d/start.out" "NEVER include internal PO-Leader discussions"
+  assert_contains "$d/start.out" "ultra-minimal, scannable, and clutter-free"
+  assert_contains "$d/start.out" "one-line value prop, install, quick start, core commands, links"
+  assert_contains "$d/start.out" "zero filler, diagrams, or flag dumps"
+  assert_contains "$d/start.out" "emojis sparingly as signposts"
+  assert_contains "$d/start.out" "Fluent Persian docs"
+  assert_contains "$d/start.out" "autonomously judge timing and order commits"
+  assert_contains "$d/start.out" "remote git push, and 0.x tags/GitHub releases"
+  assert_contains "$d/start.out" "promoting to stable 1.0"
+  assert_contains "$d/start.out" "ambiguous product trade-offs"
+  assert_contains "$d/start.out" "signal-only"
+  assert_contains "$d/start.out" "AGENTS.md (if present)"
+  assert_contains "$d/start.out" "global a2a rules live in this prompt"
+  assert_not_contains "$d/start.out" ".a2a/RULES.md"
+  assert_not_contains "$d/start.out" "NEVER order a commit"
+  assert_not_contains "$d/start.out" "Ask the human Product Owner for approval"
+  assert_not_contains "$d/start.out" "high-impact gates"
+
+  "$A2A_BIN" checkpoint > "$d/cp.out" 2>&1
+  assert_contains "$d/cp.out" "Zero-Ops"
+  assert_contains "$d/cp.out" "The Leader autonomously judges timing and orders commits"
+  assert_contains "$d/cp.out" "remote git push, and 0.x tags/GitHub releases"
+  assert_contains "$d/cp.out" "promoting to stable 1.0"
+  assert_contains "$d/cp.out" "ambiguous product trade-offs"
+  assert_contains "$d/cp.out" "signal-only"
+  assert_not_contains "$d/cp.out" ".a2a/RULES.md"
+  assert_not_contains "$d/cp.out" "The Agent also autonomously orders"
+  assert_not_contains "$d/cp.out" "high-impact gates"
+
+  printf 'REVIEW_MARKER\n' > review.txt
+  "$A2A_BIN" review > "$d/r.out" 2>&1
+  assert_contains "$d/r.out" "AGENTS.md (if present)"
+  assert_contains "$d/r.out" "autonomously judge timing and order commits"
+  assert_contains "$d/r.out" "remote git push, and 0.x tags/GitHub releases"
+  assert_contains "$d/r.out" "promoting to stable 1.0"
+  assert_contains "$d/r.out" "signal-only"
+  assert_not_contains "$d/r.out" ".a2a/RULES.md"
+  assert_not_contains "$d/r.out" "Ask the human Product Owner for approval"
+  assert_not_contains "$d/r.out" "high-impact gates"
+  rm -f review.txt
+
+  printf '\n- custom edit\n' >> .a2a/STATE.md
   printf 'my-extra-line\n' >> .gitignore
   gi_before=$(cat .gitignore)
-  rules_before=$(cat .a2a/RULES.md)
   state_before=$(cat .a2a/STATE.md)
+  config_before=$(cat .a2a/config)
 
   "$A2A_BIN" init > "$d/init1.out" 2>&1
   "$A2A_BIN" init > "$d/init2.out" 2>&1
 
   assert_eq "$(cat .gitignore)" "$gi_before" ".gitignore after re-init"
-  assert_eq "$(cat .a2a/RULES.md)" "$rules_before" "RULES.md after re-init"
   assert_eq "$(cat .a2a/STATE.md)" "$state_before" "STATE.md after re-init"
+  assert_eq "$(cat .a2a/config)" "$config_before" "config after re-init"
+  [[ ! -e .a2a/RULES.md ]] || die "init created .a2a/RULES.md"
+  [[ ! -e AGENTS.md ]] || die "init created AGENTS.md"
   count=$(grep -cxF -- ".a2a/out/" .gitignore)
   assert_eq "$count" "1" "duplicate .a2a/out/ lines"
   assert_line_present .gitignore "my-extra-line"
-  assert_contains .a2a/RULES.md "custom edit"
+  assert_contains .a2a/STATE.md "custom edit"
 }
 
 test_03_stack_detection() {
@@ -238,6 +278,9 @@ test_04_start_exclusions_and_order() {
   printf 'PNG_BINARY_SECRET\n' > logo.png
   printf 'BINARY_SECRET\n' > data.bin
   printf 'RAW\0BINARY_NUL_SECRET\n' > raw.dat
+  printf 'AGENTS_PROJECT_RULES\n' > AGENTS.md
+  mkdir -p .a2a
+  printf 'LEGACY_RULES_SECRET\n' > .a2a/RULES.md
 
   "$A2A_BIN" init > "$d/init.out" 2>&1
   mkdir -p .a2a/out
@@ -258,9 +301,14 @@ test_04_start_exclusions_and_order() {
   first=$(sed -n '1p' "$manifest")
   second=$(sed -n '2p' "$manifest")
   assert_eq "$first" ".a2a/STATE.md" "first manifest entry"
-  assert_eq "$second" ".a2a/RULES.md" "second manifest entry"
+  assert_eq "$second" "AGENTS.md" "second manifest entry"
 
   assert_contains "$bundle" "APP_SOURCE_CONTENT"
+  assert_contains "$bundle" "AGENTS_PROJECT_RULES"
+  assert_contains "$bundle" "===== FILE: AGENTS.md ====="
+  assert_not_contains "$bundle" "===== FILE: .a2a/RULES.md ====="
+  assert_not_contains "$bundle" "LEGACY_RULES_SECRET"
+  assert_line_absent "$manifest" ".a2a/RULES.md"
   assert_contains "$bundle" "EXAMPLE_ENV_VALUE"
   assert_line_present "$manifest" "src/app.txt"
   assert_line_present "$manifest" ".env.example"
@@ -407,6 +455,16 @@ test_06_start_incremental() {
   assert_not_contains .a2a/out/bundle_1.txt "BASE_UNCHANGED"
   assert_not_contains .a2a/out/bundle_1.txt "DOC_BASE"
   assert_contains "$d/changed.out" "changed since"
+  assert_contains "$d/changed.out" "Zero-Ops Leader session"
+  assert_contains "$d/changed.out" "autonomously judge timing and order commits"
+  assert_contains "$d/changed.out" "remote git push, and 0.x tags/GitHub releases"
+  assert_contains "$d/changed.out" "major gates"
+  assert_contains "$d/changed.out" "promoting to stable 1.0"
+  assert_contains "$d/changed.out" "Leader authors all human-facing docs"
+  assert_contains "$d/changed.out" "verbatim without paraphrasing"
+  assert_contains "$d/changed.out" "NEVER include internal PO-Leader discussions"
+  assert_contains "$d/changed.out" "ultra-minimal, scannable, and clutter-free"
+  assert_not_contains "$d/changed.out" "routine local commits"
   after_last=$(cat .git/a2a.last)
   assert_eq "$after_last" "$before_last" "baseline after incremental start"
 
@@ -469,17 +527,16 @@ test_06_start_incremental() {
   assert_eq "$(cat .git/a2a.last)" "$before_last" "baseline after --since"
 }
 
-test_07_checkpoint_leader_and_agent() {
-  local d checkpoint_out cp_out leader_out agent_out combined term rc
+test_07_checkpoint_and_agent() {
+  local d checkpoint_out cp_out agent_out combined term rc
   d=$(mktemp -d "$WORK/t07.XXXXXX")
   cd "$d" || exit 1
 
   checkpoint_out=$("$A2A_BIN" checkpoint)
   cp_out=$("$A2A_BIN" cp)
   assert_eq "$checkpoint_out" "$cp_out" "checkpoint vs cp alias"
-  leader_out=$("$A2A_BIN" leader)
   agent_out=$("$A2A_BIN" agent)
-  combined="$checkpoint_out"$'\n'"$leader_out"$'\n'"$agent_out"
+  combined="$checkpoint_out"$'\n'"$agent_out"
 
   for term in PRE_COMMIT GIT @REPORT STATE.md; do
     [[ "$combined" == *"$term"* ]] || die "missing protocol term in combined output: $term"
@@ -492,32 +549,12 @@ test_07_checkpoint_leader_and_agent() {
   [[ "$checkpoint_out" == *"NOT an append-only log"* ]] || die "checkpoint missing not-append-only rule"
   [[ "$checkpoint_out" == *"git log"* ]] || die "checkpoint missing git log history rule"
   [[ "$checkpoint_out" == *"last 3-5 recent changes"* ]] || die "checkpoint missing recent changes baseline rule"
-  [[ "$checkpoint_out" == *"The Leader autonomously orders routine local commits"* ]] || die "checkpoint missing Leader commit grant"
+  [[ "$checkpoint_out" == *"The Leader autonomously judges timing and orders commits"* ]] || die "checkpoint missing Leader commit/push/tag grant"
+  [[ "$checkpoint_out" == *"remote git push, and 0.x tags/GitHub releases"* ]] || die "checkpoint missing push/tag/release autonomy"
+  [[ "$checkpoint_out" == *"major gates (promoting to stable 1.0"* ]] || die "checkpoint missing PO gate list"
+  [[ "$checkpoint_out" == *"ambiguous product trade-offs"* ]] || die "checkpoint missing PO trade-off gate"
   [[ "$checkpoint_out" != *"The Agent also autonomously orders"* ]] || die "checkpoint still grants Agent commit ordering"
-
-  [[ "$leader_out" == *"Leader"* ]] || die "leader missing Leader role"
-  [[ "$leader_out" == *"Product Owner"* ]] || die "leader missing Product Owner"
-  [[ "$leader_out" == *"Agent"* ]] || die "leader missing Agent role"
-  [[ "$leader_out" == *"@A2A"* ]] || die "leader missing @A2A schema"
-  [[ "$leader_out" == *"@REPORT"* ]] || die "leader missing @REPORT protocol"
-  [[ "$leader_out" == *"<80"* ]] || die "leader missing <80 token report rule"
-  [[ "$leader_out" != *"OpenChamber"* ]] || die "leader mentions OpenChamber"
-  [[ "$leader_out" == *"manual git, gh, or file edits"* ]] || die "leader missing Zero-Ops gh rule"
-  [[ "$leader_out" == *"Gitmoji Conventional Commits"* ]] || die "leader missing Gitmoji commits"
-  [[ "$leader_out" == *"0.1.0"* ]] || die "leader missing 0.1.0 start policy"
-  [[ "$leader_out" == *"not production-ready"* ]] || die "leader missing pre-1.0 warning policy"
-  [[ "$leader_out" == *"topics"* ]] || die "leader missing GitHub metadata rule"
-  [[ "$leader_out" == *"concise, scannable, user-focused"* ]] || die "leader missing README quality rule"
-  [[ "$leader_out" == *"value prop, quick start, workflow, setup, links"* ]] || die "leader missing README structure rule"
-  [[ "$leader_out" == *"no filler, X-vs-Y, or flag dumps (--help/docs)"* ]] || die "leader missing README filler rule"
-  [[ "$leader_out" == *"emojis sparingly, tastefully as signposts"* ]] || die "leader missing restrained emoji rule"
-  [[ "$leader_out" == *"Signing protection"* ]] || die "leader missing signing protection"
-  [[ "$leader_out" == *"Persian"* ]] || die "leader missing Persian docs rule"
-  for term in "AUTONOMOUS LEADERSHIP & CONCISE OUTPUT" "autonomously order routine local commits" "PO gates" "signal-only"; do
-    [[ "$leader_out" == *"$term"* ]] || die "leader missing autonomous/concise directive: $term"
-  done
-  [[ "$leader_out" != *"NEVER order a commit"* ]] || die "leader still has per-commit PO approval bottleneck"
-  [[ "$leader_out" != *"Ask the human Product Owner for approval in plain language"* ]] || die "leader still has routine approval request"
+  [[ "$checkpoint_out" != *"high-impact gates"* ]] || die "checkpoint still lists push/tags/releases as PO gates"
 
   [[ "$agent_out" == *"strict A2A Executor Agent"* ]] || die "agent missing Executor Agent role"
   [[ "$agent_out" == *"@REPORT"* ]] || die "agent missing @REPORT"
@@ -527,30 +564,46 @@ test_07_checkpoint_leader_and_agent() {
   [[ "$agent_out" == *"NEVER modify host git or gh configuration"* ]] || die "agent missing host git/gh config red line"
   [[ "$agent_out" == *"gh repository operations"* ]] || die "agent missing explicit gh operations rule"
 
+  rc=0
+  "$A2A_BIN" leader > "$d/leader.out" 2>&1 || rc=$?
+  assert_eq "$rc" "2" "removed leader command exit code"
+  assert_contains "$d/leader.out" "unknown command"
+
   "$A2A_BIN" s < /dev/null > "$d/s_prompt.out" 2>&1
+  assert_contains "$d/s_prompt.out" "Zero-Ops Leader session"
   assert_contains "$d/s_prompt.out" "manual git, gh, or file edits"
   assert_contains "$d/s_prompt.out" "Gitmoji Conventional Commits"
   assert_contains "$d/s_prompt.out" "0.1.0"
   assert_contains "$d/s_prompt.out" "not production-ready"
   assert_contains "$d/s_prompt.out" "topics"
-  assert_contains "$d/s_prompt.out" "concise, scannable, user-focused"
-  assert_contains "$d/s_prompt.out" "value prop, quick start, workflow, setup, links"
-  assert_contains "$d/s_prompt.out" "no filler, X-vs-Y, or flag dumps (--help/docs)"
-  assert_contains "$d/s_prompt.out" "emojis sparingly, tastefully as signposts"
+  assert_contains "$d/s_prompt.out" "GitHub metadata, UX & Docs"
+  assert_contains "$d/s_prompt.out" "Leader authors all human-facing docs"
+  assert_contains "$d/s_prompt.out" "verbatim without paraphrasing"
+  assert_contains "$d/s_prompt.out" "strictly consumer-focused"
+  assert_contains "$d/s_prompt.out" "NEVER include internal PO-Leader discussions"
+  assert_contains "$d/s_prompt.out" "ultra-minimal, scannable, and clutter-free"
+  assert_contains "$d/s_prompt.out" "one-line value prop, install, quick start, core commands, links"
+  assert_contains "$d/s_prompt.out" "zero filler, diagrams, or flag dumps"
+  assert_contains "$d/s_prompt.out" "emojis sparingly as signposts"
   assert_contains "$d/s_prompt.out" "Signing protection"
-  assert_contains "$d/s_prompt.out" "autonomously order routine local commits"
-  assert_contains "$d/s_prompt.out" "PO gates"
+  assert_contains "$d/s_prompt.out" "autonomously judge timing and order commits"
+  assert_contains "$d/s_prompt.out" "remote git push, and 0.x tags/GitHub releases"
+  assert_contains "$d/s_prompt.out" "major gates"
+  assert_contains "$d/s_prompt.out" "promoting to stable 1.0"
+  assert_contains "$d/s_prompt.out" "ambiguous product trade-offs"
   assert_contains "$d/s_prompt.out" "signal-only"
   assert_not_contains "$d/s_prompt.out" "NEVER order a commit"
+  assert_not_contains "$d/s_prompt.out" "routine local commits"
+  assert_not_contains "$d/s_prompt.out" "high-impact gates"
 
   "$A2A_BIN" r > "$d/r_prompt.out" 2>&1
-  assert_contains "$d/r_prompt.out" "autonomously order routine local commits"
-  assert_contains "$d/r_prompt.out" "high-impact gates"
+  assert_contains "$d/r_prompt.out" "autonomously judge timing and order commits"
+  assert_contains "$d/r_prompt.out" "remote git push, and 0.x tags/GitHub releases"
+  assert_contains "$d/r_prompt.out" "major gates"
+  assert_contains "$d/r_prompt.out" "promoting to stable 1.0"
   assert_contains "$d/r_prompt.out" "signal-only"
   assert_not_contains "$d/r_prompt.out" "Ask the human Product Owner for approval"
-
-  [[ "$checkpoint_out" == *"autonomously orders routine local commits"* ]] || die "checkpoint missing autonomous rule"
-  [[ "$checkpoint_out" != *"approved by both your audit and the human Product Owner"* ]] || die "checkpoint still requires per-commit PO approval"
+  assert_not_contains "$d/r_prompt.out" "high-impact gates"
 
   rc=0
   "$A2A_BIN" reset > "$d/reset.out" 2>&1 || rc=$?
@@ -753,7 +806,7 @@ test_09_config_and_max_size() {
   assert_eq "$count" "1" "CLI --size=5KB should produce one part"
 
   esc=$'\033'
-  if grep -q "$esc" .a2a/config .a2a/RULES.md .a2a/STATE.md .a2a/out/bundle_1.txt; then
+  if grep -q "$esc" .a2a/config .a2a/STATE.md .a2a/out/bundle_1.txt; then
     die "generated files contain ANSI escapes"
   fi
 
@@ -793,8 +846,12 @@ test_10_help_check_and_ui() {
   assert_contains "$d/help.out" "start, s"
   assert_contains "$d/help.out" "review, r"
   assert_contains "$d/help.out" "checkpoint, cp"
-  assert_contains "$d/help.out" "leader"
+  assert_not_contains "$d/help.out" "leader"
   assert_contains "$d/help.out" "agent"
+  rc=0
+  "$A2A_BIN" leader > "$d/leader.out" 2>&1 || rc=$?
+  (( rc != 0 )) || die "a2a leader should fail as an unknown command"
+  assert_contains "$d/leader.out" "unknown command"
   assert_contains "$d/help.out" "check, c"
   assert_contains "$d/help.out" "update, u"
   assert_contains "$d/help.out" "version, -v"
@@ -841,8 +898,9 @@ test_10_help_check_and_ui() {
   assert_contains "$d/check.out" "repo: project"
   assert_contains "$d/check.out" "stack: generic"
   assert_contains "$d/check.out" ".a2a/config: present"
-  assert_contains "$d/check.out" ".a2a/RULES.md: present"
   assert_contains "$d/check.out" ".a2a/STATE.md: present"
+  assert_contains "$d/check.out" "AGENTS.md: missing"
+  assert_not_contains "$d/check.out" ".a2a/RULES.md"
   assert_not_contains "$d/check.out" "A2A_REPO:"
 
   ( cd "$p" || exit 1; A2A_SIZE=5KB "$A2A_BIN" check > "$d/check_env.out" 2>&1 )
@@ -994,7 +1052,7 @@ test_13_help_and_strict_args() {
   d=$(mktemp -d "$WORK/t13.XXXXXX")
   cd "$d" || exit 1
 
-  for cmd in init start review checkpoint leader agent check update version; do
+  for cmd in init start review checkpoint agent check update version; do
     "$A2A_BIN" "$cmd" --help > "$d/${cmd}_flag.out" 2>&1
     assert_contains "$d/${cmd}_flag.out" "USAGE"
     "$A2A_BIN" help "$cmd" > "$d/${cmd}_help.out" 2>&1
@@ -1019,13 +1077,13 @@ test_13_help_and_strict_args() {
   assert_contains "$d/init_help.out" -- "-s, --size"
   assert_contains "$d/init_help.out" -- "-y, --yes"
 
-  for topic in reset nope diff handoff doctor; do
+  for topic in reset nope diff handoff doctor leader; do
     rc=0
     "$A2A_BIN" help "$topic" > "$d/unknown_help.out" 2>&1 || rc=$?
     assert_eq "$rc" "2" "help $topic exit code"
   done
 
-  for cmd in review checkpoint leader agent check version; do
+  for cmd in review checkpoint agent check version; do
     rc=0
     "$A2A_BIN" "$cmd" --bogus > "$d/bad_flag.out" 2>&1 || rc=$?
     assert_eq "$rc" "2" "$cmd --bogus exit code"
@@ -1044,7 +1102,7 @@ test_13_help_and_strict_args() {
     die "--plain after -h emitted ANSI colors"
   fi
   assert_eq "$("$A2A_BIN" --plain version)" "$("$A2A_BIN" version --plain)" "global --plain before/after version"
-  assert_eq "$("$A2A_BIN" --no-clip leader)" "$("$A2A_BIN" leader --no-clip)" "global --no-clip before/after leader"
+  assert_eq "$("$A2A_BIN" --no-clip agent)" "$("$A2A_BIN" agent --no-clip)" "global --no-clip before/after agent"
 }
 
 test_14_clipboard_feedback() {
@@ -1071,9 +1129,14 @@ EOF
   env -u A2A_NO_CLIP A2A_COLOR=never PATH="$stub:$PATH" WAYLAND_DISPLAY=wayland-0 CLIP_STUB_OUT="$clip_out" \
     "$A2A_BIN" s < /dev/null > "$out" 2> "$d/s.err"
   assert_contains "$out" "copied to clipboard"
-  assert_contains "$out" "Leader bootstrap prompt copied to clipboard"
+  assert_contains "$out" "Leader session prompt copied to clipboard"
   [[ -s "$clip_out" ]] || die "s did not write clipboard payload"
-  assert_contains "$clip_out" "Zero-Ops Leader bootstrap"
+  assert_contains "$clip_out" "Zero-Ops Leader session"
+  assert_contains "$clip_out" "autonomously judge timing and order commits"
+  assert_contains "$clip_out" "0.x tags/GitHub releases"
+  assert_contains "$clip_out" "Leader authors all human-facing docs"
+  assert_contains "$clip_out" "NEVER include internal PO-Leader discussions"
+  assert_contains "$clip_out" "ultra-minimal, scannable, and clutter-free"
 
   printf 'CLIP_DIRTY\n' >> a.txt
   clip_out="$d/r.clip"
@@ -1474,7 +1537,7 @@ test_17_async_update_check() {
 test_18_prompt_change_notice() {
   local d root rel base port server_pid i ready hash
   local modbin samebin out err cache1 cache2 cache3 p
-  local current_agent current_leader prompt_state
+  local current_agent prompt_state
   d=$(mktemp -d "$WORK/t18.XXXXXX")
   root="$d/server"
   rel="$root/test/a2a/releases/download/v9.9.9"
@@ -1529,6 +1592,7 @@ test_18_prompt_change_notice() {
   [[ -f "$prompt_state" ]] || die "update did not write prompt_state"
   current_agent=$(A2A_NO_UPDATE_CHECK=1 "$modbin/a2a" --no-clip --plain agent 2>/dev/null | sha256sum | awk '{print $1}')
   assert_line_present "$prompt_state" "AGENT_SHA=$current_agent"
+  assert_not_contains "$prompt_state" "LEADER_SHA"
 
   # 2. release with identical prompts -> no prompt-change warning
   write_release_binary "$rel/a2a" "9.9.9"
@@ -1546,6 +1610,11 @@ test_18_prompt_change_notice() {
   assert_not_contains "$out" "system prompt changed"
   assert_not_contains "$out" "a2a agent"
   assert_not_contains "$out" "a2a leader"
+  prompt_state="$cache2/a2a/prompt_state"
+  [[ -f "$prompt_state" ]] || die "same-prompt update did not write prompt_state"
+  current_agent=$(A2A_NO_UPDATE_CHECK=1 "$samebin/a2a" --no-clip --plain agent 2>/dev/null | sha256sum | awk '{print $1}')
+  assert_line_present "$prompt_state" "AGENT_SHA=$current_agent"
+  assert_not_contains "$prompt_state" "LEADER_SHA"
 
   # 3. out-of-band upgrade -> one-time stderr warning, then silent
   p="$d/project"
@@ -1553,25 +1622,25 @@ test_18_prompt_change_notice() {
   cd "$p" || exit 1
   "$A2A_BIN" init -y > "$d/init.out" 2>&1
   current_agent=$(A2A_NO_UPDATE_CHECK=1 "$A2A_BIN" --no-clip --plain agent 2>/dev/null | sha256sum | awk '{print $1}')
-  current_leader=$(A2A_NO_UPDATE_CHECK=1 "$A2A_BIN" --no-clip --plain leader 2>/dev/null | sha256sum | awk '{print $1}')
   cache3="$d/cache3"
   mkdir -p "$cache3/a2a"
   prompt_state="$cache3/a2a/prompt_state"
-  printf 'AGENT_SHA=%s\nLEADER_SHA=%s\n' "$current_agent" "0000000000000000000000000000000000000000000000000000000000000000" > "$prompt_state"
+  printf 'AGENT_SHA=%s\n' "0000000000000000000000000000000000000000000000000000000000000000" > "$prompt_state"
 
   err="$d/oob1.err"
   XDG_CACHE_HOME="$cache3" A2A_NO_UPDATE_CHECK=0 A2A_UPDATE_NOTICE_FORCE=1 \
     "$A2A_BIN" s < /dev/null > "$d/oob1.out" 2> "$err"
   assert_contains "$err" "system prompt changed"
-  assert_contains "$err" "a2a leader"
-  assert_not_contains "$err" "a2a agent"
+  assert_contains "$err" "a2a agent"
+  assert_not_contains "$err" "a2a leader"
   assert_line_present "$prompt_state" "AGENT_SHA=$current_agent"
-  assert_line_present "$prompt_state" "LEADER_SHA=$current_leader"
+  assert_not_contains "$prompt_state" "LEADER_SHA"
 
   err="$d/oob2.err"
   XDG_CACHE_HOME="$cache3" A2A_NO_UPDATE_CHECK=0 A2A_UPDATE_NOTICE_FORCE=1 \
     "$A2A_BIN" s < /dev/null > "$d/oob2.out" 2> "$err"
   assert_not_contains "$err" "system prompt changed"
+  assert_not_contains "$err" "a2a agent"
   assert_not_contains "$err" "a2a leader"
 }
 
@@ -1600,7 +1669,7 @@ run_test "04a start exclusions and ordering" test_04_start_exclusions_and_order
 run_test "04b start part splitting" test_04_start_part_splitting
 run_test "05 review dirty and clean tree" test_05_review
 run_test "06 start incremental changed and since" test_06_start_incremental
-run_test "07 checkpoint, leader, and agent prompts" test_07_checkpoint_leader_and_agent
+run_test "07 checkpoint and agent prompts" test_07_checkpoint_and_agent
 run_test "08 install and update end-to-end" test_08_install_and_update_e2e
 run_test "09 config and MAX_SIZE precedence" test_09_config_and_max_size
 run_test "10 help, check, and UI policy" test_10_help_check_and_ui

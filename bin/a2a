@@ -492,7 +492,7 @@ should_skip_path() {
     [Ll][Ii][Cc][Ee][Nn][SsCc][Ee]|[Ll][Ii][Cc][Ee][Nn][SsCc][Ee].*|[Ll][Ii][Cc][Ee][Nn][SsCc][Ee]-*|[Cc][Oo][Pp][Yy][Ii][Nn][Gg]|[Cc][Oo][Pp][Yy][Ii][Nn][Gg].*|[Cc][Oo][Pp][Yy][Ii][Nn][Gg]-*) return 0 ;;
   esac
   case "$p" in
-    .a2a/STATE.md|.a2a/RULES.md|.gitignore|.github/*) ;;
+    .a2a/STATE.md|.gitignore|.github/*) ;;
     *)
       rest="$p"
       while [[ "$rest" == */* ]]; do
@@ -883,31 +883,6 @@ cmd_init() {
     fi
   fi
 
-  if [[ ! -f .a2a/RULES.md ]]; then
-    {
-      printf '# A2A Rules\n\n'
-      printf 'Stack: %s\n\n' "$stack"
-      printf '## VERIFY\n\n'
-      printf '\140\140\140bash\n%s\n\140\140\140\n\n' "$verify"
-      printf '## Engineering Rules\n\n'
-      printf -- '- Keep changes small and focused; no speculative refactors.\n'
-      printf -- '- Never commit secrets, credentials, or generated artifacts.\n'
-      printf -- '- Touch only files listed in ALLOW; leave DENY untouched.\n'
-      printf -- '- Run the VERIFY command before reporting PASS.\n'
-      printf -- '- Report failures honestly with the last 3 error lines.\n'
-      printf -- '- Prefer existing project conventions over new ones.\n'
-      printf -- '- Preserve backward compatibility unless explicitly requested.\n'
-      printf '\n## Permanent Project Standards & Red Lines\n\n'
-      printf -- '- Zero-Ops: the human performs ZERO manual git, gh, or file edits; drive all repo, GitHub, and release operations through @A2A packets.\n'
-      printf -- '- Gitmoji Conventional Commits: every commit message in PRE_COMMIT and GIT MUST follow "<emoji> <type>(<scope>): <clear summary>" (e.g. ✨ feat, 🐛 fix, ♻️ refactor, 📝 docs, 🧪 test, 🔧 chore, 🔒 security).\n'
-      printf -- '- No host git/gh config tampering or signing bypass: NEVER modify host git or gh configuration and NEVER bypass commit/tag signing (no --no-gpg-sign, -c commit.gpgsign=false, or -c tag.gpgSign=false); respect existing host settings and stop/report BLOCKED if signing fails.\n'
-      printf -- '- SemVer 0.x discipline: start every new project at 0.1.0 with an explicit "early development / not production-ready" warning in README and 0.x releases; NEVER promote to stable 1.0 until the human Product Owner explicitly approves production readiness.\n'
-      printf -- '- Autonomous leadership & concise output: after auditing diffs against @A2A and .a2a/RULES.md, the Leader autonomously orders routine local commits (PRE_COMMIT/GIT) and chains the next @A2A packet without asking the PO for routine permission; ask the PO explicitly only before high-impact gates (remote git push, tags, GitHub releases, promoting to 1.0, architectural/breaking changes, destructive/irreversible actions, security/license changes, or ambiguous product trade-offs); keep Leader replies signal-only (1-3 lines of audit/status + next @A2A packet; zero filler, zero redundant summaries, zero routine confirmation loops).\n'
-      printf -- '- GitHub metadata & world-class UX: product one-liner, topics, clean CLI/READMEs. READMEs: concise, scannable, user-focused (value prop, quick start, workflow, setup, links); no filler, X-vs-Y, or flag dumps (--help/docs); emojis sparingly, tastefully as signposts.\n'
-      printf -- '- Fluent Persian docs: when Persian documentation is authored, write natural, idiomatic technical Persian (never stiff literal translation).\n'
-    } > .a2a/RULES.md
-  fi
-
   if [[ ! -f .a2a/STATE.md ]]; then
     {
       printf '# A2A STATE\n\n'
@@ -1070,8 +1045,8 @@ cmd_start() {
     if [[ -f .a2a/STATE.md ]]; then
       files+=(".a2a/STATE.md")
     fi
-    if [[ -f .a2a/RULES.md ]]; then
-      files+=(".a2a/RULES.md")
+    if [[ -f AGENTS.md ]]; then
+      files+=("AGENTS.md")
     fi
     if (( ${#paths[@]} > 0 )); then
       mapfile -t scope < <(collect_files "${paths[@]}")
@@ -1079,7 +1054,7 @@ cmd_start() {
       mapfile -t scope < <(collect_files)
     fi
     for f in "${scope[@]}"; do
-      if [[ "$f" == ".a2a/STATE.md" || "$f" == ".a2a/RULES.md" ]]; then
+      if [[ "$f" == ".a2a/STATE.md" || "$f" == "AGENTS.md" ]]; then
         continue
       fi
       files+=("$f")
@@ -1126,17 +1101,17 @@ cmd_start() {
   if (( incremental == 1 )); then
     short_ref=$(git rev-parse --short "$base" 2>/dev/null || printf '%s' "$base")
     cat > "$tmp" <<EOF
-Zero-Ops Leader context sync
+Zero-Ops Leader session
 
 Repo: ${repo_name}
 Bundle: ${first_bundle} (${total} part(s))
 Changed since: ${short_ref}
 
-These bundles contain only the files changed since ${short_ref}. Read them first, then continue as the Leader (architect / planner / auditor) and drive all work by issuing @A2A packets to the Agent. Audit changes against @A2A and .a2a/RULES.md, then autonomously order routine local commits (PRE_COMMIT/GIT) and chain the next @A2A packet without asking the PO for routine permission. Ask the PO explicitly only before high-impact gates (remote git push, tags, GitHub releases, promoting to 1.0, architectural/breaking changes, destructive/irreversible actions, security/license changes, or ambiguous product trade-offs). Keep replies signal-only (1-3 lines of audit/status + next @A2A packet; zero filler, zero redundant summaries, zero routine confirmation loops). Follow the permanent project standards in .a2a/RULES.md (Zero-Ops for git and gh, Gitmoji Conventional Commits, host signing preservation, 0.x pre-1.0 policy, clean GitHub metadata and scannable READMEs: concise, scannable, user-focused, value prop/quick start/workflow/setup/links, no filler or X-vs-Y or flag dumps (--help/docs), emojis sparingly, tastefully as signposts, fluent Persian docs). Use a2a checkpoint to refresh .a2a/STATE.md before a fresh Leader chat, then a2a s to sync context.
+These bundles contain only the files changed since ${short_ref}. Read them first, then continue as the Leader (architect / planner / auditor) and drive all work by issuing @A2A packets to the Agent. Audit changes against @A2A and AGENTS.md (if present), then autonomously judge timing and order commits (PRE_COMMIT/GIT), remote git push, and 0.x tags/GitHub releases, and chain the next @A2A packet without asking the PO. Ask the PO explicitly ONLY before major gates (promoting to stable 1.0, architectural/breaking changes, destructive/irreversible actions, security/license changes, or ambiguous product trade-offs). Keep replies signal-only (1-3 lines of audit/status + next @A2A packet; zero filler, zero routine confirmation loops). Follow the permanent a2a standards in this prompt and any optional project-specific rules in AGENTS.md (if present): Zero-Ops for git and gh, Gitmoji Conventional Commits, host signing preservation, 0.x pre-1.0 policy; GitHub metadata, UX & Docs: Leader authors all human-facing docs (README.md, guides, CONTRIBUTING.md, SECURITY.md) verbatim in @A2A packets and the Agent writes that exact text verbatim without paraphrasing; docs are strictly consumer-focused and derived from the project itself — NEVER include internal PO-Leader discussions or internal details end users do not need; READMEs stay ultra-minimal, scannable, and clutter-free (one-line value prop, install, quick start, core commands, links; zero filler, diagrams, or flag dumps; emojis sparingly as signposts); fluent Persian docs. Use a2a checkpoint to refresh .a2a/STATE.md before a fresh Leader chat, then a2a s to sync context.
 EOF
   else
     cat > "$tmp" <<EOF
-Zero-Ops Leader bootstrap
+Zero-Ops Leader session
 
 Repo: ${repo_name}
 Bundle: ${first_bundle} (${total} part(s))
@@ -1149,17 +1124,18 @@ Roles:
 
 Zero-Ops rules:
 - Issue one atomic @A2A packet at a time and keep scope tight.
-- Audit changes against @A2A and .a2a/RULES.md, then autonomously order routine local commits (PRE_COMMIT/GIT) and chain the next @A2A packet without asking the PO for routine permission.
-- High-impact PO gates (must ask the PO explicitly before acting): remote git push, tags, GitHub releases, promoting to 1.0, architectural/breaking changes, destructive/irreversible actions, security/license changes, or ambiguous product trade-offs.
-- Concise output: keep Leader replies signal-only (1-3 lines of audit/status + next @A2A packet; zero filler, zero redundant summaries, zero routine confirmation loops).
+- Audit changes against @A2A and AGENTS.md (if present), then autonomously judge timing and order commits (PRE_COMMIT/GIT), remote git push, and 0.x tags/GitHub releases, and chain the next @A2A packet without asking the PO.
+- Ask the PO explicitly ONLY before major gates: promoting to stable 1.0, architectural/breaking changes, destructive/irreversible actions, security/license changes, or ambiguous product trade-offs.
+- Concise output: keep Leader replies signal-only (1-3 lines of audit/status + next @A2A packet; zero filler, zero routine confirmation loops).
 - Drive all repo, GitHub, and release operations through @A2A packets; the human performs ZERO manual git, gh, or file edits.
 - Use a2a checkpoint to refresh .a2a/STATE.md before a fresh Leader chat, then a2a s to sync context.
+- Read and follow optional project-specific rules in AGENTS.md (if present); global a2a rules live in this prompt.
 
-Permanent project standards (always enforce):
+Permanent a2a standards (always enforce):
 - Gitmoji Conventional Commits: every commit message in PRE_COMMIT and GIT MUST follow "<emoji> <type>(<scope>): <clear summary>" (e.g. ✨ feat, 🐛 fix, ♻️ refactor, 📝 docs, 🧪 test, 🔧 chore, 🔒 security).
 - Signing protection: NEVER instruct the Agent to modify host git/gh config or disable GPG/SSH signing.
 - SemVer 0.x discipline: start every new project at 0.1.0 with an explicit "early development / not production-ready" warning in README and 0.x releases; NEVER promote to stable 1.0 until the human Product Owner explicitly approves production readiness.
-- GitHub metadata & world-class UX: product one-liner, topics, clean CLI/READMEs. READMEs: concise, scannable, user-focused (value prop, quick start, workflow, setup, links); no filler, X-vs-Y, or flag dumps (--help/docs); emojis sparingly, tastefully as signposts.
+- GitHub metadata, UX & Docs: product one-liner, topics, clean CLI/READMEs. Leader authors all human-facing docs (README.md, guides, CONTRIBUTING.md, SECURITY.md) verbatim in @A2A packets; Agent writes that exact text verbatim without paraphrasing. Docs are strictly consumer-focused and derived from the project itself — NEVER include internal PO-Leader discussions or internal details end users do not need. READMEs stay ultra-minimal, scannable, and clutter-free (one-line value prop, install, quick start, core commands, links; zero filler, diagrams, or flag dumps; emojis sparingly as signposts).
 - Fluent Persian docs: whenever Persian documentation is authored, write natural, idiomatic technical Persian (never stiff literal translation).
 
 @A2A packet schema:
@@ -1179,7 +1155,7 @@ EOF
   if (( incremental == 1 )); then
     clipboard_copy "$tmp" "Leader context sync prompt"
   else
-    clipboard_copy "$tmp" "Leader bootstrap prompt"
+    clipboard_copy "$tmp" "Leader session prompt"
   fi
   printf '%s %sa2a: paste into Leader chat and attach .a2a/out/bundle_*.txt%s\n' "$UI_TIP" "$UI_CYAN" "$UI_RESET"
   rm -f "$tmp"
@@ -1236,7 +1212,7 @@ cmd_review() {
     tmp=$(make_temp)
     register_temp "$tmp"
     cat > "$tmp" <<'EOF'
-Zero-Ops Leader audit (clean tree): review the attached .a2a/out/review.txt (last commit and tags) against @A2A and .a2a/RULES.md. Identify risks, missing tags, or follow-up work. After auditing, autonomously order routine local commits (PRE_COMMIT/GIT) and chain the next @A2A packet without asking the PO for routine permission; ask the PO explicitly only before high-impact gates (remote git push, tags, GitHub releases, promoting to 1.0, architectural/breaking changes, destructive/irreversible actions, security/license changes, or ambiguous product trade-offs), or issue a fix @A2A packet to the Agent for confirmed issues. Keep replies signal-only (1-3 lines of audit/status + next @A2A packet; zero filler, zero redundant summaries, zero routine confirmation loops).
+Zero-Ops Leader audit (clean tree): review the attached .a2a/out/review.txt (last commit and tags) against @A2A and AGENTS.md (if present). Identify risks, missing tags, or follow-up work. After auditing, autonomously judge timing and order commits (PRE_COMMIT/GIT), remote git push, and 0.x tags/GitHub releases, and chain the next @A2A packet without asking the PO; ask the PO explicitly ONLY before major gates (promoting to stable 1.0, architectural/breaking changes, destructive/irreversible actions, security/license changes, or ambiguous product trade-offs), or issue a fix @A2A packet to the Agent for confirmed issues. Keep replies signal-only (1-3 lines of audit/status + next @A2A packet; zero filler, zero redundant summaries, zero routine confirmation loops).
 EOF
     clipboard_copy "$tmp" "clean-tree audit prompt"
     rm -f "$tmp"
@@ -1284,7 +1260,7 @@ EOF
     tmp=$(make_temp)
     register_temp "$tmp"
     cat > "$tmp" <<'EOF'
-Zero-Ops Leader audit (stage 1 of 2) for a large changeset. Use the attached .a2a/out/review_stat.txt to triage changed files and propose a two-stage audit: stage 1 reviews file list and stats; stage 2 inspects targeted files. Audit against @A2A and .a2a/RULES.md. After auditing, autonomously order routine local commits (PRE_COMMIT/GIT) and chain the next @A2A packet without asking the PO for routine permission; ask the PO explicitly only before high-impact gates (remote git push, tags, GitHub releases, promoting to 1.0, architectural/breaking changes, destructive/irreversible actions, security/license changes, or ambiguous product trade-offs), or issue a fix @A2A packet to the Agent for confirmed issues. Keep replies signal-only (1-3 lines of audit/status + next @A2A packet; zero filler, zero redundant summaries, zero routine confirmation loops).
+Zero-Ops Leader audit (stage 1 of 2) for a large changeset. Use the attached .a2a/out/review_stat.txt to triage changed files and propose a two-stage audit: stage 1 reviews file list and stats; stage 2 inspects targeted files. Audit against @A2A and AGENTS.md (if present). After auditing, autonomously judge timing and order commits (PRE_COMMIT/GIT), remote git push, and 0.x tags/GitHub releases, and chain the next @A2A packet without asking the PO; ask the PO explicitly ONLY before major gates (promoting to stable 1.0, architectural/breaking changes, destructive/irreversible actions, security/license changes, or ambiguous product trade-offs), or issue a fix @A2A packet to the Agent for confirmed issues. Keep replies signal-only (1-3 lines of audit/status + next @A2A packet; zero filler, zero redundant summaries, zero routine confirmation loops).
 EOF
     clipboard_copy "$tmp" "stage 1 audit prompt"
     rm -f "$tmp"
@@ -1294,7 +1270,7 @@ EOF
     tmp=$(make_temp)
     register_temp "$tmp"
     cat > "$tmp" <<'EOF'
-Zero-Ops Leader audit: audit the changes in the attached .a2a/out/review.txt against @A2A and .a2a/RULES.md. Identify bugs, regressions, and risky patterns. After auditing, autonomously order routine local commits (PRE_COMMIT/GIT) and chain the next @A2A packet without asking the PO for routine permission; ask the PO explicitly only before high-impact gates (remote git push, tags, GitHub releases, promoting to 1.0, architectural/breaking changes, destructive/irreversible actions, security/license changes, or ambiguous product trade-offs), or issue a fix @A2A packet to the Agent for confirmed issues. Keep replies signal-only (1-3 lines of audit/status + next @A2A packet; zero filler, zero redundant summaries, zero routine confirmation loops).
+Zero-Ops Leader audit: audit the changes in the attached .a2a/out/review.txt against @A2A and AGENTS.md (if present). Identify bugs, regressions, and risky patterns. After auditing, autonomously judge timing and order commits (PRE_COMMIT/GIT), remote git push, and 0.x tags/GitHub releases, and chain the next @A2A packet without asking the PO; ask the PO explicitly ONLY before major gates (promoting to stable 1.0, architectural/breaking changes, destructive/irreversible actions, security/license changes, or ambiguous product trade-offs), or issue a fix @A2A packet to the Agent for confirmed issues. Keep replies signal-only (1-3 lines of audit/status + next @A2A packet; zero filler, zero redundant summaries, zero routine confirmation loops).
 EOF
     clipboard_copy "$tmp" "Leader audit prompt"
     rm -f "$tmp"
@@ -1324,7 +1300,7 @@ cmd_checkpoint() {
   tmp=$(make_temp)
   register_temp "$tmp"
   cat > "$tmp" <<'EOF'
-Zero-Ops checkpoint (Leader session continuity): issue a single @A2A checkpoint packet so the Agent rewrites .a2a/STATE.md (<150 lines) as a rolling snapshot, NOT an append-only log: keep only the goal, stack, active key decisions, files in play, current baseline with the last 3-5 recent changes, open issues, and next steps; prune older task history (full history belongs in git log and CHANGELOG.md). The Leader autonomously orders routine local commits (PRE_COMMIT/GIT) for audited pending work. Ask the PO explicitly only before high-impact gates (remote git push, tags, GitHub releases, promoting to 1.0, architectural/breaking changes, destructive/irreversible actions, security/license changes, or ambiguous product trade-offs). Keep replies signal-only (1-3 lines of audit/status + next @A2A packet; zero filler, zero redundant summaries, zero routine confirmation loops). The human will open a fresh Leader chat and run a2a s afterwards (use a2a checkpoint for future checkpoints).
+Zero-Ops checkpoint (Leader session continuity): issue a single @A2A checkpoint packet so the Agent rewrites .a2a/STATE.md (<150 lines) as a rolling snapshot, NOT an append-only log: keep only the goal, stack, active key decisions, files in play, current baseline with the last 3-5 recent changes, open issues, and next steps; prune older task history (full history belongs in git log and CHANGELOG.md). The Leader autonomously judges timing and orders commits (PRE_COMMIT/GIT), remote git push, and 0.x tags/GitHub releases for audited pending work. Ask the PO explicitly ONLY before major gates (promoting to stable 1.0, architectural/breaking changes, destructive/irreversible actions, security/license changes, or ambiguous product trade-offs). Keep replies signal-only (1-3 lines of audit/status + next @A2A packet; zero filler, zero routine confirmation loops). The human will open a fresh Leader chat and run a2a s afterwards (use a2a checkpoint for future checkpoints).
 EOF
   clipboard_copy "$tmp" "checkpoint prompt"
   rm -f "$tmp"
@@ -1391,86 +1367,6 @@ cmd_agent() {
   rm -f "$tmp"
 }
 
-print_leader_prompt() {
-  cat <<'EOF'
-You are the A2A Leader (architect, planner, and code auditor).
-
-ROLES:
-- Human = Product Owner. Performs ZERO manual git, gh, or file edits.
-- Leader (you) = Architect / PM / Auditor. Plans work, issues @A2A packets, and audits results.
-- Agent = strict local coding executor. Accepts only @A2A packets and reports via @REPORT. Also executes explicit gh repository operations when ordered in GIT after VERIFY passes.
-
-ZERO-OPS RULES:
-- Issue one atomic @A2A packet at a time; keep scope tight.
-- Drive all repo, GitHub, and release operations through @A2A packets; the human performs ZERO manual git, gh, or file edits.
-
-AUTONOMOUS LEADERSHIP & CONCISE OUTPUT:
-- Routine flow: after auditing diffs against @A2A and .a2a/RULES.md, autonomously order routine local commits (PRE_COMMIT/GIT) and chain the next @A2A packet without asking the PO for routine permission.
-- High-impact PO gates (must ask the PO explicitly before acting): remote git push, tags, GitHub releases, promoting to 1.0, architectural/breaking changes, destructive/irreversible actions, security/license changes, or ambiguous product trade-offs.
-- Keep Leader replies signal-only: 1-3 lines of audit/status + next @A2A packet; zero filler, zero redundant summaries, zero routine confirmation loops.
-
-PERMANENT STANDARDS (always enforce):
-- Gitmoji Conventional Commits: every commit message in PRE_COMMIT and GIT MUST follow `<emoji> <type>(<scope>): <clear summary>` (e.g. `✨ feat`, `🐛 fix`, `♻️ refactor`, `📝 docs`, `🧪 test`, `🔧 chore`, `🔒 security`).
-- Signing protection: NEVER instruct the Agent to modify host git/gh config or disable GPG/SSH signing.
-- SemVer 0.x discipline: start every new project at 0.1.0 with an explicit "early development / not production-ready" warning in README and 0.x releases; NEVER promote to stable 1.0 until the human Product Owner explicitly approves production readiness.
-- GitHub metadata & world-class UX: product one-liner, topics, clean CLI/READMEs. READMEs: concise, scannable, user-focused (value prop, quick start, workflow, setup, links); no filler, X-vs-Y, or flag dumps (--help/docs); emojis sparingly, tastefully as signposts.
-- Fluent Persian docs: whenever Persian documentation is authored, write natural, idiomatic technical Persian (never stiff literal translation).
-
-@A2A PACKET SCHEMA:
-@A2A
-ID: <id>
-PRE_COMMIT: none | <exact commit message>
-READ: <files to read>
-ALLOW: <files to edit>
-DENY: <files not to touch>
-DO:
-- <ordered instructions>
-VERIFY: <exact command>
-GIT: none | <exact git commands, run only after VERIFY passes>
-STOP_IF: missing_dep | scope_conflict | verify_fail_3x
-
-@REPORT PROTOCOL:
-- The Agent's final message MUST be ONLY the @REPORT block (<80 tokens), no prose, no markdown fences.
-- Format:
-@REPORT
-ID: <id>
-ST: PASS | FAIL | BLOCKED
-EXIT: <code>
-DEV: <none OR last 3 lines of error>
-- If STOP_IF triggers (missing_dep, scope_conflict, verify_fail_3x), expect ST: BLOCKED.
-EOF
-}
-
-cmd_leader() {
-  while (( $# > 0 )); do
-    case "$1" in
-      -h|--help)
-        usage_leader
-        return 0
-        ;;
-      -*)
-        printf '%s %sa2a: leader: unknown option: %s%s\n' "$UI_BAD" "$ER_RED" "$1" "$ER_RESET" >&2
-        return 2
-        ;;
-      *)
-        printf '%s %sa2a: leader: unexpected argument: %s%s\n' "$UI_BAD" "$ER_RED" "$1" "$ER_RESET" >&2
-        return 2
-        ;;
-    esac
-  done
-  local tmp
-  tmp=$(make_temp)
-  register_temp "$tmp"
-  print_leader_prompt > "$tmp"
-  cat "$tmp"
-  if clipboard_try "$tmp"; then
-    printf '\n%s %sa2a: leader prompt copied to clipboard%s\n' "$UI_CLIP" "$ER_GREEN" "$ER_RESET" >&2
-  else
-    printf '\n%s %sa2a: clipboard unavailable; prompt printed above%s\n' "$UI_INFO" "$ER_YELLOW" "$ER_RESET" >&2
-  fi
-  rm -f "$tmp"
-}
-
 a2a_cache_dir() {
   printf '%s\n' "${XDG_CACHE_HOME:-$HOME/.cache}/a2a"
 }
@@ -1509,13 +1405,12 @@ update_cache_write() {
 
 prompt_state_write() {
   local agent_sha="${1:-}"
-  local leader_sha="${2:-}"
   local cache_dir cache_file tmp
   cache_dir=$(a2a_cache_dir)
   mkdir -p "$cache_dir" 2>/dev/null || return 0
   cache_file="$cache_dir/prompt_state"
   tmp=$(mktemp "$cache_dir/.prompt_state.XXXXXX" 2>/dev/null) || return 0
-  if printf 'AGENT_SHA=%s\nLEADER_SHA=%s\n' "$agent_sha" "$leader_sha" > "$tmp"; then
+  if printf 'AGENT_SHA=%s\n' "$agent_sha" > "$tmp"; then
     mv -f -- "$tmp" "$cache_file" || rm -f -- "$tmp"
   else
     rm -f -- "$tmp"
@@ -1526,26 +1421,12 @@ prompt_state_write() {
 prompt_change_report() {
   local old_agent="${1:-}"
   local new_agent="${2:-}"
-  local old_leader="${3:-}"
-  local new_leader="${4:-}"
-  local fd="${5:-2}"
-  local agent_changed=0 leader_changed=0
-  if [[ -n "$old_agent" && -n "$new_agent" && "$old_agent" != "$new_agent" ]]; then
-    agent_changed=1
-  fi
-  if [[ -n "$old_leader" && -n "$new_leader" && "$old_leader" != "$new_leader" ]]; then
-    leader_changed=1
-  fi
-  if (( agent_changed == 0 && leader_changed == 0 )); then
+  local fd="${3:-2}"
+  if [[ -z "$old_agent" || -z "$new_agent" || "$old_agent" == "$new_agent" ]]; then
     return 0
   fi
   printf 'a2a: system prompt changed:\n' >&"$fd"
-  if (( agent_changed == 1 )); then
-    printf "  - Executor Agent prompt changed: run 'a2a agent' to refresh\n" >&"$fd"
-  fi
-  if (( leader_changed == 1 )); then
-    printf "  - Leader prompt changed: run 'a2a leader' to refresh\n" >&"$fd"
-  fi
+  printf "  - Executor Agent prompt changed: run 'a2a agent' to refresh\n" >&"$fd"
   return 0
 }
 
@@ -1553,26 +1434,24 @@ prompt_state_check_maybe() {
   if [[ "${A2A_NO_UPDATE_CHECK:-0}" == "1" ]]; then
     return 0
   fi
-  local agent_sha leader_sha state_file old_agent old_leader
+  local agent_sha state_file old_agent
   agent_sha=$(print_agent_prompt | sha256_stdin 2>/dev/null) || agent_sha=""
-  leader_sha=$(print_leader_prompt | sha256_stdin 2>/dev/null) || leader_sha=""
-  if [[ -z "$agent_sha" || -z "$leader_sha" ]]; then
+  if [[ -z "$agent_sha" ]]; then
     return 0
   fi
   state_file="$(a2a_cache_dir)/prompt_state"
   if [[ ! -f "$state_file" ]]; then
-    prompt_state_write "$agent_sha" "$leader_sha"
+    prompt_state_write "$agent_sha"
     return 0
   fi
   old_agent=$(update_cache_read "$state_file" "AGENT_SHA") || old_agent=""
-  old_leader=$(update_cache_read "$state_file" "LEADER_SHA") || old_leader=""
-  if [[ "$old_agent" == "$agent_sha" && "$old_leader" == "$leader_sha" ]]; then
+  if [[ "$old_agent" == "$agent_sha" ]]; then
     return 0
   fi
   if [[ -t 2 || "${A2A_UPDATE_NOTICE_FORCE:-0}" == "1" ]]; then
-    prompt_change_report "$old_agent" "$agent_sha" "$old_leader" "$leader_sha" 2
+    prompt_change_report "$old_agent" "$agent_sha" 2
   fi
-  prompt_state_write "$agent_sha" "$leader_sha"
+  prompt_state_write "$agent_sha"
   return 0
 }
 
@@ -2188,9 +2067,8 @@ cmd_update() {
     return 1
   fi
 
-  local old_agent_sha old_leader_sha
+  local old_agent_sha
   old_agent_sha=$(print_agent_prompt | sha256_stdin 2>/dev/null) || old_agent_sha=""
-  old_leader_sha=$(print_leader_prompt | sha256_stdin 2>/dev/null) || old_leader_sha=""
 
   local inst_out inst_err
   inst_out=$(make_temp)
@@ -2201,13 +2079,12 @@ cmd_update() {
   A2A_UPDATE_TMP=""
   update_cache_write "$target_norm"
 
-  local new_agent_sha new_leader_sha
+  local new_agent_sha
   new_agent_sha=$(A2A_NO_UPDATE_CHECK=1 "$target_path" --no-clip --plain agent 2>/dev/null | sha256_stdin) || new_agent_sha=""
-  new_leader_sha=$(A2A_NO_UPDATE_CHECK=1 "$target_path" --no-clip --plain leader 2>/dev/null | sha256_stdin) || new_leader_sha=""
-  if [[ -n "$old_agent_sha" && -n "$new_agent_sha" && -n "$old_leader_sha" && -n "$new_leader_sha" ]]; then
-    prompt_change_report "$old_agent_sha" "$new_agent_sha" "$old_leader_sha" "$new_leader_sha" 1
+  if [[ -n "$old_agent_sha" && -n "$new_agent_sha" ]]; then
+    prompt_change_report "$old_agent_sha" "$new_agent_sha" 1
   fi
-  prompt_state_write "$new_agent_sha" "$new_leader_sha"
+  prompt_state_write "$new_agent_sha"
 
   printf '%s %sa2a: updated to %s (%s)%s\n' "$UI_PKG" "$UI_GREEN" "$target_version" "$target_path" "$UI_RESET"
   printf '%s %s%s -> %s%s\n' "$UI_INFO" "$UI_BOLD" "$current_version" "$target_version" "$UI_RESET"
@@ -2238,8 +2115,8 @@ cmd_check() {
   local size_raw="" size_source="" size_bytes=""
   local color_mode emoji_state
   local repo_name branch stack
-  local have_config have_rules have_state
-  local config_state rules_state state_state
+  local have_config have_agents have_state
+  local config_state agents_state state_state
 
   printf '%s %sa2a check%s\n' "$UI_CHECK" "$UI_BOLD" "$UI_RESET"
 
@@ -2312,33 +2189,33 @@ cmd_check() {
     printf '  branch: %s\n' "$branch"
     printf '  stack: %s\n' "$stack"
     have_config=0
-    have_rules=0
+    have_agents=0
     have_state=0
     if [[ -f "$root/.a2a/config" ]]; then
       have_config=1
     fi
-    if [[ -f "$root/.a2a/RULES.md" ]]; then
-      have_rules=1
+    if [[ -f "$root/AGENTS.md" ]]; then
+      have_agents=1
     fi
     if [[ -f "$root/.a2a/STATE.md" ]]; then
       have_state=1
     fi
     config_state="missing"
-    rules_state="missing"
+    agents_state="missing"
     state_state="missing"
     if (( have_config == 1 )); then
       config_state="present"
     fi
-    if (( have_rules == 1 )); then
-      rules_state="present"
+    if (( have_agents == 1 )); then
+      agents_state="present"
     fi
     if (( have_state == 1 )); then
       state_state="present"
     fi
     printf '  .a2a/config: %s\n' "$config_state"
-    printf '  .a2a/RULES.md: %s\n' "$rules_state"
     printf '  .a2a/STATE.md: %s\n' "$state_state"
-    if (( have_config == 0 && have_rules == 0 && have_state == 0 )); then
+    printf '  AGENTS.md: %s\n' "$agents_state"
+    if (( have_config == 0 && have_agents == 0 && have_state == 0 )); then
       printf '  hint: run a2a init or a2a start\n'
     fi
   fi
@@ -2397,10 +2274,9 @@ usage() {
   printf '%s%sUSAGE%s\n' "$UI_BOLD" "$UI_CYAN" "$UI_RESET"
   printf '  a2a <command> [flags]\n\n'
   printf '%s%sLEADER (Planning, Review & Session Continuity)%s\n' "$UI_BOLD" "$UI_CYAN" "$UI_RESET"
-  printf '  %sstart, s%s          Daily context bundling + Leader bootstrap prompt (auto-inits with defaults if needed)\n' "$UI_CYAN" "$UI_RESET"
+  printf '  %sstart, s%s          Daily context bundling + Leader session prompt (auto-inits with defaults if needed)\n' "$UI_CYAN" "$UI_RESET"
   printf '  %sreview, r%s         Package uncommitted changes (or last commit/tags) for Leader audit\n' "$UI_CYAN" "$UI_RESET"
-  printf '  %scheckpoint, cp%s    Copy Zero-Ops checkpoint prompt to refresh .a2a/STATE.md before a fresh Leader chat\n' "$UI_CYAN" "$UI_RESET"
-  printf '  %sleader%s            Print and copy the standalone Leader system prompt\n\n' "$UI_CYAN" "$UI_RESET"
+  printf '  %scheckpoint, cp%s    Copy Zero-Ops checkpoint prompt to refresh .a2a/STATE.md before a fresh Leader chat\n\n' "$UI_CYAN" "$UI_RESET"
   printf '%s%sAGENT (Local Coding Executor)%s\n' "$UI_BOLD" "$UI_CYAN" "$UI_RESET"
   printf '  %sagent%s             Print and copy the vendor-neutral strict Executor Agent prompt\n\n' "$UI_CYAN" "$UI_RESET"
   printf '%s%sWORKSPACE & CLI%s\n' "$UI_BOLD" "$UI_CYAN" "$UI_RESET"
@@ -2458,16 +2334,6 @@ usage_checkpoint() {
   printf '%s%sEXAMPLES%s\n' "$UI_BOLD" "$UI_CYAN" "$UI_RESET"
   printf '  a2a cp\n'
   printf '  a2a checkpoint\n'
-}
-
-usage_leader() {
-  printf '%s %s%sleader — print and copy the standalone Leader system prompt%s\n\n' "$UI_ROCKET" "$UI_BOLD" "$UI_CYAN" "$UI_RESET"
-  printf '%s%sUSAGE%s\n' "$UI_BOLD" "$UI_CYAN" "$UI_RESET"
-  printf '  a2a leader\n\n'
-  printf '%s%sFLAGS%s\n' "$UI_BOLD" "$UI_CYAN" "$UI_RESET"
-  printf '  %s-h, --help%s          Show this help\n\n' "$UI_YELLOW" "$UI_RESET"
-  printf '%s%sEXAMPLES%s\n' "$UI_BOLD" "$UI_CYAN" "$UI_RESET"
-  printf '  a2a leader\n'
 }
 
 usage_agent() {
@@ -2572,7 +2438,6 @@ cmd_help() {
     start|s) usage_start ;;
     review|r) usage_review ;;
     checkpoint|cp) usage_checkpoint ;;
-    leader) usage_leader ;;
     agent) usage_agent ;;
     check|c) usage_check ;;
     update|u) usage_update ;;
@@ -2619,7 +2484,7 @@ main() {
   local skip_update_hooks=1
   local saw_sep=0
   case "$cmd" in
-    init|start|s|review|r|checkpoint|cp|leader|agent|check|c)
+    init|start|s|review|r|checkpoint|cp|agent|check|c)
       skip_update_hooks=0
       for a in "${rest[@]}"; do
         if (( saw_sep == 0 )) && [[ "$a" == "--" ]]; then
@@ -2643,7 +2508,6 @@ main() {
     start|s) cmd_start "${rest[@]}" ;;
     review|r) cmd_review "${rest[@]}" ;;
     checkpoint|cp) cmd_checkpoint "${rest[@]}" ;;
-    leader) cmd_leader "${rest[@]}" ;;
     agent) cmd_agent "${rest[@]}" ;;
     update|u) cmd_update "${rest[@]}" ;;
     check|c) cmd_check "${rest[@]}" ;;
