@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-24
+
+> **Early pre-1.0 preview:** `0.2.1` (`v0.2.1`) is an early development release and is **not production-ready**.
+
 ### Added
 
 - `prompts/RULES.md` as the readable dev source for global `a2a` rules and `scripts/build.sh` to embed them into standalone release binaries (also supported in CI, release workflow, and `install.sh` raw-branch fallback); permanent rules for a consistent professional README structure (centered hero header, standard repository badges, dedicated non-merged sections, and adaptive per-project sections), README-to-GitHub metadata sync (`gh repo edit`), and clean BiDi/RTL readability.
@@ -128,7 +132,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `.a2a/config` is parsed as plain `KEY=VALUE` data without `eval` or `source`.
 - Bundle and review generation exclude secrets (`.env` and variants, except example templates), lockfiles, `.a2a/out/`, `vendor/`, `node_modules/`, build output, and binary assets.
 
-[Unreleased]: https://github.com/MahdiAkrami01/a2a/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/MahdiAkrami01/a2a/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/MahdiAkrami01/a2a/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/MahdiAkrami01/a2a/compare/v0.1.5...v0.2.0
 [0.1.5]: https://github.com/MahdiAkrami01/a2a/compare/v0.1.4...v0.1.5
 [0.1.4]: https://github.com/MahdiAkrami01/a2a/compare/v0.1.3...v0.1.4

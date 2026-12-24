@@ -2,7 +2,7 @@
 
 `a2a` یک ابزار خط فرمان تک‌فایلی است که همکاری میان یک برنامه‌ریز متنی و یک عامل کدنویسی محلی را در هر مخزن گیت ساده و ساختارمند می‌کند.
 
-> **توجه:** `a2a` در مرحلهٔ توسعهٔ اولیه (`0.x`، نسخهٔ فعلی `v0.2.0`) قرار دارد و هنوز برای استفادهٔ تولیدی پایدار نشده است.
+> **توجه:** `a2a` در مرحلهٔ توسعهٔ اولیه (`0.x`، نسخهٔ فعلی `v0.2.1`) قرار دارد و هنوز برای استفادهٔ تولیدی پایدار نشده است.
 
 ## ⚡ نصب و حذف
 
@@ -13,7 +13,7 @@
 curl -fsSL https://raw.githubusercontent.com/MahdiAkrami01/a2a/main/install.sh | bash
 
 # نصب یک نسخهٔ مشخص
-curl -fsSL https://raw.githubusercontent.com/MahdiAkrami01/a2a/main/install.sh | bash -s -- --ref v0.2.0
+curl -fsSL https://raw.githubusercontent.com/MahdiAkrami01/a2a/main/install.sh | bash -s -- --ref v0.2.1
 
 # حذف نصب
 curl -fsSL https://raw.githubusercontent.com/MahdiAkrami01/a2a/main/install.sh | bash -s -- --uninstall
@@ -79,7 +79,7 @@ a2a cp
 ```bash
 a2a u                  # ارتقا به آخرین نسخه با بررسی اصالت SHA-256
 a2a u --check          # بررسی وجود نسخهٔ جدید بدون نصب
-a2a u --ref v0.2.0     # نصب نسخهٔ مشخص
+a2a u --ref v0.2.1     # نصب نسخهٔ مشخص
 ```
 
 اگر دستورالعمل عامل کدنویسی در نسخهٔ جدید تغییر کرده باشد، ابزار پس از به‌روزرسانی به شما یادآوری می‌کند که دوباره `a2a agent` را اجرا کنید. برای غیرفعال کردن بررسی خودکار نسخهٔ جدید، متغیر `A2A_NO_UPDATE_CHECK=1` را تنظیم کنید.

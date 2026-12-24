@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 set -euo pipefail
 
-A2A_VERSION="0.2.0"
+A2A_VERSION="0.2.1"
 A2A_COMMIT="dev"
 A2A_BUILD_DATE="unknown"
 A2A_REPO="${A2A_REPO:-MahdiAkrami01/a2a}"
