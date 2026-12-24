@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-24
+
+> **Early pre-1.0 preview:** `0.2.0` (`v0.2.0`) is an early development release and is **not production-ready**.
+
 ### Changed
 
 - Global `a2a` rules now live in `bin/a2a` session prompts (`Leader session prompt`) while optional project-specific rules use root `AGENTS.md`; legacy `.a2a/RULES.md` files are skipped automatically by `a2a start`; streamlined `README.md`, `CONTRIBUTING.md`, `SECURITY.md`, and `docs/ONBOARDING_FA.md` into minimal, consumer-focused docs.
@@ -116,7 +120,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `.a2a/config` is parsed as plain `KEY=VALUE` data without `eval` or `source`.
 - Bundle and review generation exclude secrets (`.env` and variants, except example templates), lockfiles, `.a2a/out/`, `vendor/`, `node_modules/`, build output, and binary assets.
 
-[Unreleased]: https://github.com/MahdiAkrami01/a2a/compare/v0.1.5...HEAD
+[Unreleased]: https://github.com/MahdiAkrami01/a2a/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/MahdiAkrami01/a2a/compare/v0.1.5...v0.2.0
 [0.1.5]: https://github.com/MahdiAkrami01/a2a/compare/v0.1.4...v0.1.5
 [0.1.4]: https://github.com/MahdiAkrami01/a2a/compare/v0.1.3...v0.1.4
 [0.1.3]: https://github.com/MahdiAkrami01/a2a/compare/v0.1.2...v0.1.3

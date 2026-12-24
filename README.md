@@ -3,7 +3,7 @@
 Minimal single-file CLI for pairing a chat-based planner with a local coding agent in any Git repository.
 
 > [!WARNING]
-> `a2a` is in early `0.x` development (`v0.1.5`) and is not production-ready. Commands and output formats may change before `1.0`.
+> `a2a` is in early `0.x` development (`v0.2.0`) and is not production-ready. Commands and output formats may change before `1.0`.
 
 ## ⚡ Install
 
