@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `prompts/RULES.md` as the readable dev source for global `a2a` rules and `scripts/build.sh` to embed them into standalone release binaries (also supported in CI, release workflow, and `install.sh` raw-branch fallback); permanent rules for a consistent professional README structure (centered hero header, standard repository badges, dedicated non-merged sections, and adaptive per-project sections), README-to-GitHub metadata sync (`gh repo edit`), and clean BiDi/RTL readability.
+
+### Changed
+
+- Redesigned `README.md` with a centered hero header, standard repository badges (CI, Release, Latest Release, Bash 3.2+, License), highlights, and dedicated Documentation, Contributing, Security, and License sections.
+
 ## [0.2.0] - 2026-12-24
 
 > **Early pre-1.0 preview:** `0.2.0` (`v0.2.0`) is an early development release and is **not production-ready**.
