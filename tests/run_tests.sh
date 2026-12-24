@@ -94,11 +94,15 @@ pick_port() {
 write_release_binary() {
   local dest="$1"
   local version="$2"
+  local built="${dest}.built.tmp"
+  rm -f -- "$built"
+  "$REPO_ROOT/scripts/build.sh" --out "$built" > /dev/null
   sed \
     -e "s/^A2A_VERSION=\"[^\"]*\"$/A2A_VERSION=\"${version}\"/" \
     -e 's/^A2A_COMMIT="[^"]*"$/A2A_COMMIT="deadbee"/' \
     -e 's/^A2A_BUILD_DATE="[^"]*"$/A2A_BUILD_DATE="2026-01-02"/' \
-    "$A2A_BIN" > "$dest"
+    "$built" > "$dest"
+  rm -f -- "$built"
   chmod 0755 "$dest"
   grep -qxF "A2A_VERSION=\"${version}\"" "$dest" || die "failed to set version in $dest"
   grep -qxF 'A2A_COMMIT="deadbee"' "$dest" || die "failed to stamp commit in $dest"
@@ -617,6 +621,9 @@ test_08_install_and_update_e2e() {
   root="$d/server"
   rel="$root/test/a2a/releases/download/v9.9.9"
   mkdir -p "$rel" "$root/repos/test/a2a/releases"
+  mkdir -p "$root/raw/test/a2a/main/bin" "$root/raw/test/a2a/main/prompts"
+  cp "$A2A_BIN" "$root/raw/test/a2a/main/bin/a2a"
+  cp "$REPO_ROOT/prompts/RULES.md" "$root/raw/test/a2a/main/prompts/RULES.md"
   printf '{"tag_name":"v9.9.9"}\n' > "$root/repos/test/a2a/releases/latest"
 
   write_release_binary "$rel/a2a" "9.9.9"
@@ -1542,6 +1549,9 @@ test_18_prompt_change_notice() {
   root="$d/server"
   rel="$root/test/a2a/releases/download/v9.9.9"
   mkdir -p "$rel" "$root/repos/test/a2a/releases"
+  mkdir -p "$root/raw/test/a2a/main/bin" "$root/raw/test/a2a/main/prompts"
+  cp "$A2A_BIN" "$root/raw/test/a2a/main/bin/a2a"
+  cp "$REPO_ROOT/prompts/RULES.md" "$root/raw/test/a2a/main/prompts/RULES.md"
   printf '{"tag_name":"v9.9.9"}\n' > "$root/repos/test/a2a/releases/latest"
 
   port=$(pick_port)
@@ -1644,6 +1654,91 @@ test_18_prompt_change_notice() {
   assert_not_contains "$err" "a2a leader"
 }
 
+test_19_build_standalone_and_raw_install() {
+  local d root buildbin standalone work st_out rawbin rawout riwork rc line
+  d=$(mktemp -d "$WORK/t19.XXXXXX")
+
+  mkdir -p "$d/built"
+  buildbin="$d/built/a2a"
+  "$REPO_ROOT/scripts/build.sh" --out "$buildbin" > "$d/build.out" 2>&1
+  [[ -x "$buildbin" ]] || die "scripts/build.sh did not produce executable output"
+  assert_contains "$buildbin" "# __A2A_EMBEDDED_RULES_START__"
+  assert_contains "$buildbin" "# __A2A_EMBEDDED_RULES_END__"
+  assert_contains "$buildbin" "cat <<'__A2A_RULES_EOF__'"
+
+  standalone="$d/standalone"
+  work="$d/standalone_work"
+  mkdir -p "$standalone" "$work"
+  cp "$buildbin" "$standalone/a2a"
+  chmod 0755 "$standalone/a2a"
+  [[ ! -e "$standalone/prompts/RULES.md" ]] || die "standalone dir unexpectedly has prompts/RULES.md"
+  [[ ! -e "$d/prompts/RULES.md" ]] || die "isolated parent unexpectedly has prompts/RULES.md"
+  st_out="$d/standalone_s.out"
+  ( cd "$work" && A2A_NO_CLIP=1 A2A_NO_UPDATE_CHECK=1 "$standalone/a2a" --plain s < /dev/null > "$st_out" 2> "$d/standalone_s.err" )
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    [[ -n "$line" ]] || continue
+    assert_contains "$st_out" "$line"
+  done < "$REPO_ROOT/prompts/RULES.md"
+  assert_contains "$st_out" "gh repo edit"
+  assert_contains "$st_out" "standard repository badges (CI, Release, License, runtime)"
+  assert_contains "$st_out" "whenever \`README.md\` changes"
+
+  # Dev-mode binary without sibling prompts/RULES.md must fail clearly.
+  mkdir -p "$d/devnode"
+  cp "$A2A_BIN" "$d/devnode/a2a"
+  chmod 0755 "$d/devnode/a2a"
+  rc=0
+  ( cd "$d/devnode" && A2A_NO_CLIP=1 A2A_NO_UPDATE_CHECK=1 ./a2a --plain s < /dev/null > "$d/dev_s.out" 2> "$d/dev_s.err" ) || rc=$?
+  (( rc != 0 )) || die "dev binary without prompts/RULES.md should fail"
+  assert_contains "$d/dev_s.err" "missing global rules"
+
+  # install.sh raw-branch fallback embeds prompts/RULES.md.
+  root="$d/server"
+  mkdir -p "$root/raw/test/a2a/raw-branch/bin" "$root/raw/test/a2a/raw-branch/prompts"
+  cp "$A2A_BIN" "$root/raw/test/a2a/raw-branch/bin/a2a"
+  cp "$REPO_ROOT/prompts/RULES.md" "$root/raw/test/a2a/raw-branch/prompts/RULES.md"
+  local port server_pid i ready base
+  port=$(pick_port)
+  ( cd "$root" || exit 1
+    exec python3 -m http.server "$port" --bind 127.0.0.1 > "$d/server.log" 2>&1
+  ) &
+  server_pid=$!
+  printf '%s\n' "$server_pid" >> "$WORK/server.pids"
+  MOCK_SERVER_PID="$server_pid"
+  trap cleanup_mock EXIT
+  base="http://127.0.0.1:${port}"
+  ready=0
+  for (( i = 0; i < 50; i++ )); do
+    if curl -fsS "$base/raw/test/a2a/raw-branch/prompts/RULES.md" > /dev/null 2>&1; then
+      ready=1
+      break
+    fi
+    sleep 0.1
+  done
+  assert_eq "$ready" "1" "raw mock http server readiness"
+
+  A2A_REPO="test/a2a" A2A_API_URL="$base" A2A_RELEASE_URL="$base" A2A_RAW_URL="$base/raw" \
+    "$INSTALL_SH" --dir "$d/rawinstalled" --ref raw-branch > "$d/raw_install.out" 2>&1
+  rawbin="$d/rawinstalled/a2a"
+  [[ -x "$rawbin" ]] || die "raw install did not install executable a2a"
+  [[ ! -e "$d/rawinstalled/prompts/RULES.md" ]] || die "raw install left prompts/RULES.md"
+  assert_contains "$rawbin" "gh repo edit"
+  assert_contains "$rawbin" "standard repository badges (CI, Release, License, runtime)"
+  local leftovers
+  leftovers=$(find "$d/rawinstalled" -maxdepth 1 -name '.a2a-*' -print)
+  assert_eq "$leftovers" "" "raw install temp leftovers"
+
+  riwork="$d/rawinstalled_work"
+  mkdir -p "$riwork"
+  rawout="$d/raw_s.out"
+  ( cd "$riwork" && A2A_NO_CLIP=1 A2A_NO_UPDATE_CHECK=1 "$rawbin" --plain s < /dev/null > "$rawout" 2> "$d/raw_s.err" )
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    [[ -n "$line" ]] || continue
+    assert_contains "$rawout" "$line"
+  done < "$REPO_ROOT/prompts/RULES.md"
+  assert_contains "$rawout" "Zero-Ops"
+}
+
 FAILED=0
 
 run_test() {
@@ -1681,6 +1776,7 @@ run_test "15 clean out, padding, and skips" test_15_clean_out_padding_and_skips
 run_test "16 update progress UX" test_16_update_progress_ux
 run_test "17 async update check and notice" test_17_async_update_check
 run_test "18 prompt change notice" test_18_prompt_change_notice
+run_test "19 build standalone and raw install embed rules" test_19_build_standalone_and_raw_install
 
 if (( FAILED > 0 )); then
   printf '%d test(s) failed\n' "$FAILED" >&2

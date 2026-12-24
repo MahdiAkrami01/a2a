@@ -31,7 +31,25 @@ jobs:
           esac
 
       - name: ShellCheck
-        run: shellcheck bin/a2a install.sh tests/run_tests.sh
+        run: shellcheck bin/a2a install.sh scripts/build.sh tests/run_tests.sh
+
+      - name: Build standalone binary
+        run: ./scripts/build.sh --out "$RUNNER_TEMP/a2a"
 
       - name: Run tests
         run: ./tests/run_tests.sh
+
+      - name: Verify standalone binary outside repo
+        run: |
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          cp "$RUNNER_TEMP/a2a" "$work/a2a"
+          chmod 0755 "$work/a2a"
+          if [ -e "$work/prompts/RULES.md" ]; then
+            echo "unexpected prompts/RULES.md next to standalone binary" >&2
+            exit 1
+          fi
+          (cd "$work" && A2A_NO_CLIP=1 A2A_NO_UPDATE_CHECK=1 ./a2a --plain s < /dev/null > "$work/prompt.out")
+          grep -qF "Zero-Ops" "$work/prompt.out"
+          grep -qF "gh repo edit" "$work/prompt.out"
+          grep -qF "standard repository badges (CI, Release, License, runtime)" "$work/prompt.out"

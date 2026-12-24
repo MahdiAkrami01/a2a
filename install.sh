@@ -13,10 +13,18 @@ REF=""
 REF_SET=0
 UNINSTALL=0
 TMP_FILE=""
+RULES_TMP=""
+EMBED_TMP=""
 
 cleanup() {
   if [[ -n "${TMP_FILE:-}" ]]; then
     rm -f -- "$TMP_FILE" || true
+  fi
+  if [[ -n "${RULES_TMP:-}" ]]; then
+    rm -f -- "$RULES_TMP" || true
+  fi
+  if [[ -n "${EMBED_TMP:-}" ]]; then
+    rm -f -- "$EMBED_TMP" || true
   fi
 }
 trap cleanup EXIT
@@ -227,6 +235,96 @@ validate_candidate() {
   return 0
 }
 
+inline_raw_rules() {
+  local file="$1"
+  local ref="$2"
+  local rules_url
+  if ! grep -qF -- '# __A2A_EMBEDDED_RULES_START__' "$file"; then
+    return 0
+  fi
+  rules_url="${A2A_RAW_URL}/${A2A_REPO}/${ref}/prompts/RULES.md"
+  if ! RULES_TMP=$(mktemp "${INSTALL_DIR%/}/.a2a-rules.XXXXXX"); then
+    printf '%s %sinstall: failed to create rules temp file%s\n' "$UI_BAD" "$ER_RED" "$ER_RESET" >&2
+    return 1
+  fi
+  if ! curl -fsSL "$rules_url" -o "$RULES_TMP"; then
+    printf '%s %sinstall: failed to download prompts/RULES.md from %s%s\n' "$UI_BAD" "$ER_RED" "$ref" "$ER_RESET" >&2
+    return 1
+  fi
+  if [[ ! -s "$RULES_TMP" ]]; then
+    printf '%s %sinstall: downloaded prompts/RULES.md is empty%s\n' "$UI_BAD" "$ER_RED" "$ER_RESET" >&2
+    return 1
+  fi
+  if ! EMBED_TMP=$(mktemp "${INSTALL_DIR%/}/.a2a-embed.XXXXXX"); then
+    printf '%s %sinstall: failed to create embed temp file%s\n' "$UI_BAD" "$ER_RED" "$ER_RESET" >&2
+    return 1
+  fi
+  if ! A2A_RULES_FILE="$RULES_TMP" awk '
+    BEGIN {
+      rules_file = ENVIRON["A2A_RULES_FILE"]
+      start_seen = 0
+      end_seen = 0
+      in_region = 0
+      bad = 0
+    }
+    $0 == "# __A2A_EMBEDDED_RULES_START__" {
+      if (start_seen) {
+        print "install: duplicate embedded rules start marker" > "/dev/stderr"
+        bad = 1
+        exit 2
+      }
+      start_seen = 1
+      in_region = 1
+      print
+      print "print_global_rules() {"
+      print "  cat <<'\''__A2A_RULES_EOF__'\''"
+      while ((getline line < rules_file) > 0) {
+        print line
+      }
+      close(rules_file)
+      print "__A2A_RULES_EOF__"
+      print "}"
+      next
+    }
+    $0 == "# __A2A_EMBEDDED_RULES_END__" {
+      if (!in_region) {
+        print "install: embedded rules end marker without start marker" > "/dev/stderr"
+        bad = 1
+        exit 2
+      }
+      end_seen = 1
+      in_region = 0
+      print
+      next
+    }
+    {
+      if (!in_region) {
+        print
+      }
+    }
+    END {
+      if (bad) {
+        exit 2
+      }
+      if (!start_seen || !end_seen) {
+        print "install: embedded rules markers not found" > "/dev/stderr"
+        exit 2
+      }
+    }
+  ' "$file" > "$EMBED_TMP"; then
+    printf '%s %sinstall: failed to inline prompts/RULES.md%s\n' "$UI_BAD" "$ER_RED" "$ER_RESET" >&2
+    return 1
+  fi
+  if ! mv -f -- "$EMBED_TMP" "$file"; then
+    printf '%s %sinstall: failed to update downloaded binary%s\n' "$UI_BAD" "$ER_RED" "$ER_RESET" >&2
+    return 1
+  fi
+  EMBED_TMP=""
+  rm -f -- "$RULES_TMP" || true
+  RULES_TMP=""
+  return 0
+}
+
 download_verified_asset() {
   local tag="$1"
   local sums="$2"
@@ -285,6 +383,9 @@ install_a2a() {
         printf '%s %sinstall: failed to download bin/a2a from %s%s\n' "$UI_BAD" "$ER_RED" "$REF" "$ER_RESET" >&2
         return 1
       fi
+      if ! inline_raw_rules "$TMP_FILE" "$REF"; then
+        return 1
+      fi
     fi
   elif tag=$(latest_release_tag); then
     if ! sums=$(curl -fsSL "${A2A_RELEASE_URL}/${A2A_REPO}/releases/download/${tag}/SHA256SUMS" 2>/dev/null); then
@@ -297,6 +398,9 @@ install_a2a() {
   else
     if ! curl -fsSL "${A2A_RAW_URL}/${A2A_REPO}/main/bin/a2a" -o "$TMP_FILE"; then
       printf '%s %sinstall: failed to download bin/a2a from main%s\n' "$UI_BAD" "$ER_RED" "$ER_RESET" >&2
+      return 1
+    fi
+    if ! inline_raw_rules "$TMP_FILE" "main"; then
       return 1
     fi
   fi

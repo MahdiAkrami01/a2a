@@ -31,7 +31,7 @@ jobs:
           esac
 
       - name: ShellCheck
-        run: shellcheck bin/a2a install.sh tests/run_tests.sh
+        run: shellcheck bin/a2a install.sh scripts/build.sh tests/run_tests.sh
 
       - name: Run tests
         run: ./tests/run_tests.sh
@@ -40,7 +40,7 @@ jobs:
         run: |
           stage="release-assets"
           mkdir -p "$stage"
-          cp bin/a2a "$stage/a2a"
+          ./scripts/build.sh --out "$stage/a2a"
           commit="$(git rev-parse --short HEAD)"
           build_date="$(date -u +%Y-%m-%d)"
           sed -i \
@@ -55,6 +55,18 @@ jobs:
             echo "staged version mismatch: expected [$expected], got [$version]" >&2
             exit 1
           fi
+          standalone="$(mktemp -d)"
+          cp "$stage/a2a" "$standalone/a2a"
+          chmod 0755 "$standalone/a2a"
+          if [ -e "$standalone/prompts/RULES.md" ]; then
+            echo "unexpected prompts/RULES.md next to standalone binary" >&2
+            exit 1
+          fi
+          (cd "$standalone" && A2A_NO_CLIP=1 A2A_NO_UPDATE_CHECK=1 ./a2a --plain s < /dev/null > "$standalone/prompt.out")
+          grep -qF "Zero-Ops" "$standalone/prompt.out"
+          grep -qF "gh repo edit" "$standalone/prompt.out"
+          grep -qF "standard repository badges (CI, Release, License, runtime)" "$standalone/prompt.out"
+          rm -rf "$standalone"
           cp install.sh "$stage/install.sh"
           (cd "$stage" && sha256sum a2a install.sh > SHA256SUMS)
 
