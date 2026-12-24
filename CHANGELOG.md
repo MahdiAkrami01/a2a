@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Global `a2a` rules now live in `bin/a2a` session prompts (`Leader session prompt`) while optional project-specific rules use root `AGENTS.md`; legacy `.a2a/RULES.md` files are skipped automatically by `a2a start`; streamlined `README.md`, `CONTRIBUTING.md`, `SECURITY.md`, and `docs/ONBOARDING_FA.md` into minimal, consumer-focused docs.
+
+### Removed
+
+- Removed `.a2a/RULES.md` generation from `a2a init` and removed the global `a2a leader` subcommand (along with `LEADER_SHA` prompt tracking).
+
 ## [0.1.5] - 2026-12-24
 
 > **Early pre-1.0 preview:** `0.1.5` (`v0.1.5`) is an early development release and is **not production-ready**.
